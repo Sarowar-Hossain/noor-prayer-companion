@@ -1,0 +1,131 @@
+import { z } from 'zod'
+
+export const prayerNames = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'] as const
+export type PrayerName = typeof prayerNames[number]
+
+export const prayerMethodIds = [
+  'muslimWorldLeague',
+  'karachi',
+  'ummAlQura',
+  'egyptian',
+  'singapore',
+  'moonsightingCommittee',
+  'northAmerica',
+  'turkey',
+] as const
+export type PrayerMethodId = typeof prayerMethodIds[number]
+
+export const highLatitudeStrategies = [
+  'none',
+  'middleOfTheNight',
+  'seventhOfTheNight',
+  'twilightAngle',
+] as const
+export type HighLatitudeStrategy = typeof highLatitudeStrategies[number]
+
+export const locationProfileSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1).max(120),
+  city: z.string().min(1).max(100).optional(),
+  region: z.string().min(1).max(100).optional(),
+  country: z.string().min(1).max(100).optional(),
+  latitude: z.number().finite().min(-90).max(90),
+  longitude: z.number().finite().min(-180).max(180),
+  timeZone: z.string().min(1).max(100),
+  source: z.enum(['manual_city', 'manual_coordinates', 'geolocation', 'ip_approximate']),
+  updatedAt: z.string().min(1),
+})
+
+export type LocationProfile = z.infer<typeof locationProfileSchema>
+
+export const prayerSettingsSchema = z.object({
+  methodId: z.enum(prayerMethodIds),
+  methodVersion: z.literal('adhan@4.4.6'),
+  madhab: z.enum(['standard', 'hanafi']),
+  highLatitudeStrategy: z.enum(highLatitudeStrategies),
+  offsets: z.record(z.enum(prayerNames), z.number().int().min(-120).max(120)),
+})
+
+export type PrayerSettings = z.infer<typeof prayerSettingsSchema>
+
+export const defaultPrayerSettings: PrayerSettings = {
+  methodId: 'muslimWorldLeague',
+  methodVersion: 'adhan@4.4.6',
+  madhab: 'standard',
+  highLatitudeStrategy: 'none',
+  offsets: { Fajr: 0, Dhuhr: 0, Asr: 0, Maghrib: 0, Isha: 0 },
+}
+
+export interface PrayerTimeEntry {
+  prayer: PrayerName
+  baseInstant: string
+  effectiveInstant: string
+  offsetMinutes: number
+}
+
+export interface PrayerDaySchedule {
+  serviceLocalDate: string
+  times: readonly PrayerTimeEntry[]
+}
+
+export interface PrayerScheduleSnapshot {
+  serviceLocalDate: string
+  locationProfileId: string
+  timeZone: string
+  methodSignature: string
+  revision: string
+  calculatedAt: string
+  days: readonly PrayerDaySchedule[]
+}
+
+export interface NextPrayer extends PrayerTimeEntry {
+  serviceLocalDate: string
+}
+
+export const appSettingsSchema = z.object({
+  schemaVersion: z.literal(1),
+  onboardingSeen: z.boolean(),
+  clockFormat: z.enum(['12h', '24h']),
+  closeToTray: z.boolean(),
+  launchAtSignIn: z.boolean().default(false),
+  location: locationProfileSchema.nullable().default(null),
+  prayer: prayerSettingsSchema.default(defaultPrayerSettings),
+  audio: z.object({
+    masterEnabled: z.boolean(),
+    appVolume: z.number().min(0).max(1),
+    selectedAudioId: z.literal('beautiful-adhan-adam-synagda').default('beautiful-adhan-adam-synagda'),
+    perPrayerEnabled: z.record(z.enum(prayerNames), z.boolean()),
+  }),
+  widget: z.object({
+    shown: z.boolean(),
+    opacity: z.number().min(0.5).max(1),
+    alwaysOnTop: z.boolean(),
+    showSeconds: z.boolean(),
+    clockZone: z.enum(['prayer_location', 'pc_local']),
+  }),
+})
+
+export type AppSettings = z.infer<typeof appSettingsSchema>
+
+export const defaultSettings: AppSettings = {
+  schemaVersion: 1,
+  onboardingSeen: false,
+  clockFormat: '12h',
+  closeToTray: true,
+  launchAtSignIn: false,
+  location: null,
+  prayer: defaultPrayerSettings,
+  audio: {
+    masterEnabled: false,
+    appVolume: 0.8,
+    selectedAudioId: 'beautiful-adhan-adam-synagda',
+    perPrayerEnabled: { Fajr: false, Dhuhr: false, Asr: false, Maghrib: false, Isha: false },
+  },
+  widget: {
+    shown: true,
+    opacity: 0.96,
+    alwaysOnTop: false,
+    showSeconds: true,
+    clockZone: 'prayer_location',
+  },
+}

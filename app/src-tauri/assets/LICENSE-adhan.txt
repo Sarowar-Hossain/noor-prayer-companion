@@ -1,0 +1,39 @@
+NOOR — BUNDLED ADHAN RECORDING: PROVENANCE AND LICENSE
+
+Recording title: Beautiful adhan.ogg
+Author / uploader: Adam-synagda
+Source: https://commons.wikimedia.org/wiki/File:Beautiful_adhan.ogg
+Source-page license: CC0 1.0 Universal (public domain dedication)
+License: https://creativecommons.org/publicdomain/zero/1.0/
+Legal text: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+The source page identifies the recording as the author's own work and makes it
+available under CC0 1.0 Universal. Under CC0, the person who associated a work
+with this deed has dedicated the work to the public domain by waiving all of
+his or her rights to the work worldwide under copyright law, including all
+related and neighboring rights, to the extent allowed by law. You can copy,
+modify, distribute and perform the work, even for commercial purposes, all
+without asking permission. The legal code linked above is authoritative.
+
+Noor includes these local copies:
+
+1. adhan-beautiful-adam-synagda.ogg
+   Original downloaded Ogg Vorbis recording, retained for provenance.
+   Size: 1,229,032 bytes
+   SHA-256: 35fe06b08fe80505c550c33fed8a783fa9901ddc81ac884958b4be048f5b2a79
+
+2. adhan-beautiful-adam-synagda.wav
+   Native Windows playback copy, transcoded locally from the original.
+   Format: RIFF/WAVE, 44,100 Hz, mono, signed 16-bit PCM
+   Duration: 154.017959 seconds (approximately 2 minutes 34 seconds)
+   Size: 13,584,428 bytes
+   SHA-256: 7e3be78e91c6c99e6f4f98588365e002eddf1db5cf41fa51ad473caa188e956c
+
+3. ../../../public/audio/beautiful-adhan-adam-synagda.ogg
+   A copy of the original Ogg Vorbis recording for browser-development preview.
+
+The recitation itself was not cut, remixed, or otherwise edited. The only
+production transformation was codec/container conversion from Ogg Vorbis to
+PCM WAV for offline Rodio decoding. Noor downloads no recitation at runtime.
+Attribution is preserved here for provenance even though CC0 does not require
+it.

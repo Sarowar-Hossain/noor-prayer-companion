@@ -1,0 +1,58 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Noor",
+  "version": "0.1.0",
+  "identifier": "com.noor.prayercompanion",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:3000",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "label": "main",
+      "title": "Noor — Prayer Companion",
+      "width": 1180,
+      "height": 760,
+      "minWidth": 760,
+      "minHeight": 560
+    }, {
+      "label": "widget",
+      "title": "Noor — Expanded Widget",
+      "url": "index.html#/widget",
+      "width": 360,
+      "height": 560,
+      "minWidth": 300,
+      "minHeight": 260,
+      "resizable": true,
+      "decorations": false,
+      "transparent": true,
+      "shadow": false,
+      "skipTaskbar": true,
+      "alwaysOnTop": false,
+      "visible": false
+    }],
+    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'" }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "shortDescription": "Private offline prayer times and adhan for Windows",
+    "publisher": "Noor",
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "resources": {
+      "assets/LICENSE-adhan.txt": "licenses/adhan.txt"
+    },
+    "useLocalToolsDir": true,
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English"],
+        "displayLanguageSelector": false,
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    }
+  }
+}

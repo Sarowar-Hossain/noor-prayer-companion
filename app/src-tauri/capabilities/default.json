@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-capabilities",
+  "description": "Least-privilege dashboard capabilities",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

@@ -1,0 +1,64 @@
+# JavaScript dependencies and frontend builds
+node_modules/
+dist/
+dist-ssr/
+*.tsbuildinfo
+
+# Rust and Tauri build outputs, including phase/diagnostic targets
+target/
+target-*/
+src-tauri/target/
+*.pdb
+*.exe
+*.msi
+
+# Test runners, coverage, and temporary output
+.playwright/
+test-results/
+playwright-report/
+coverage/
+*.log
+*.local
+
+# Local toolchains and downloaded build caches
+tools/
+.xwin-cache/
+.tauri/
+
+# Local verification evidence, screenshots, state, and user data
+proofs/
+.window-state.json
+settings-v1.json
+prayer-events-v1.json
+
+# Environment files and private signing material
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.key
+*.pem
+*.p12
+*.pfx
+*.keystore
+*.jks
+
+# Python utilities and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+
+# Editors and operating-system metadata
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.code-workspace
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
