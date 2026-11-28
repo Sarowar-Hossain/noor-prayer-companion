@@ -31,6 +31,7 @@ use windows::Win32::Graphics::Gdi::{
     AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HGDIOBJ,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, RegisterWindowMessageW,
@@ -52,7 +53,7 @@ const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
 const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 type SharedCallback = Arc<dyn Fn(OverlayEvent) + Send + Sync>;
-static FOREGROUND_CALLBACK: Mutex<Option<SharedCallback>> = Mutex::new(None);
+static FOREGROUND_CALLBACKS: Mutex<Vec<(u32, SharedCallback)>> = Mutex::new(Vec::new());
 const WM_OVERLAY_UPDATE: u32 = WM_APP + 1;
 const WM_OVERLAY_RAISE: u32 = WM_APP + 2;
 const WM_OVERLAY_DESTROY: u32 = WM_APP + 3;
@@ -207,7 +208,8 @@ fn run_thread(
         Ok(hwnd) => hwnd,
         Err(error) => { let _ = ready.send(Err(error)); return; }
     };
-    if let Ok(mut slot) = FOREGROUND_CALLBACK.lock() { *slot = Some(Arc::clone(&on_event)); }
+    let thread_id = unsafe { GetCurrentThreadId() };
+    if let Ok(mut slot) = FOREGROUND_CALLBACKS.lock() { slot.push((thread_id, Arc::clone(&on_event))); }
     TASKBAR_CREATED.store(unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }, Ordering::Relaxed);
     let hook = unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(foreground_changed), 0, 0, 0) };
     let data = Box::new(WindowData { state, on_event, renderer: Renderer::new().ok(), shown: RECT::default(), tracking_leave: false });
@@ -221,11 +223,13 @@ fn run_thread(
         }
         if !hook.is_invalid() { let _ = UnhookWinEvent(hook); }
     }
-    if let Ok(mut slot) = FOREGROUND_CALLBACK.lock() { *slot = None; }
+    if let Ok(mut slot) = FOREGROUND_CALLBACKS.lock() { slot.retain(|(id, _)| *id != thread_id); }
 }
 
 unsafe extern "system" fn foreground_changed(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
-    let callback = FOREGROUND_CALLBACK.lock().ok().and_then(|slot| slot.clone());
+    // Out-of-context hooks run on the thread that installed them.
+    let thread_id = GetCurrentThreadId();
+    let callback = FOREGROUND_CALLBACKS.lock().ok().and_then(|slot| slot.iter().find(|(id, _)| *id == thread_id).map(|(_, cb)| Arc::clone(cb)));
     if let Some(callback) = callback { callback(OverlayEvent::SystemChanged); }
 }
 
@@ -404,6 +408,9 @@ const MAIN_SIZE: f32 = 16.0;
 const ARABIC_SIZE: f32 = 20.0;
 /// Paused reminders are dimmed, as in the prototype.
 const PAUSED_ALPHA: f32 = 0.64;
+/// With no small line under it, the message is set larger and centred on its own.
+const SOLO_SIZE: f32 = 20.0;
+const SOLO_ARABIC_SIZE: f32 = 25.0;
 const REF_SIZE: f32 = 10.5;
 const MARK_SIZE: f32 = 17.0;
 const MARK_GAP: f32 = 9.0;
@@ -446,7 +453,10 @@ impl Renderer {
 
     unsafe fn render(&mut self, state: &OverlayState, content: &OverlayContent, placement: OverlayPlacement) -> Option<Frame> {
         let scale = placement.dpi.max(96) as f32 / 96.0;
-        let main_format = self.format(&state.font_family, DWRITE_FONT_WEIGHT_SEMI_BOLD, (if content.rtl { ARABIC_SIZE } else { MAIN_SIZE }) * scale)?;
+        let reference = if content.reference.is_empty() { String::new() } else if state.paused { format!("⏸ বিরতি · {}", content.reference) } else { content.reference.clone() };
+        let solo = reference.is_empty();
+        let main_dip = match (solo, content.rtl) { (true, true) => SOLO_ARABIC_SIZE, (true, false) => SOLO_SIZE, (false, true) => ARABIC_SIZE, (false, false) => MAIN_SIZE };
+        let main_format = self.format(&state.font_family, DWRITE_FONT_WEIGHT_SEMI_BOLD, main_dip * scale)?;
         let ref_format = self.format("Nirmala UI", DWRITE_FONT_WEIGHT_MEDIUM, REF_SIZE * scale)?;
         let mark_format = self.format("Segoe UI Symbol", DWRITE_FONT_WEIGHT_NORMAL, MARK_SIZE * scale)?;
 
@@ -457,12 +467,11 @@ impl Renderer {
         let reserved = pad * 2.0 + mark_metrics.widthIncludingTrailingWhitespace + gap;
         let text_room = (placement.max_width as f32 - reserved).max(8.0);
 
-        let reference = if state.paused { format!("⏸ বিরতি · {}", content.reference) } else { content.reference.clone() };
         let (_, natural_main) = self.layout(&content.text, &main_format, 10_000.0, height, content.rtl, false)?;
-        let (_, natural_ref) = self.layout(&reference, &ref_format, 10_000.0, height, false, false)?;
-        let text_width = natural_main.widthIncludingTrailingWhitespace.max(natural_ref.widthIncludingTrailingWhitespace).min(text_room).ceil();
+        let natural_ref_width = if solo { 0.0 } else { self.layout(&reference, &ref_format, 10_000.0, height, false, false)?.1.widthIncludingTrailingWhitespace };
+        let text_width = natural_main.widthIncludingTrailingWhitespace.max(natural_ref_width).min(text_room).ceil();
         let (main_layout, main_metrics) = self.layout(&content.text, &main_format, text_width, height, content.rtl, true)?;
-        let (ref_layout, ref_metrics) = self.layout(&reference, &ref_format, text_width, height, false, true)?;
+        let ref_layout = if solo { None } else { Some(self.layout(&reference, &ref_format, text_width, height, false, true)?) };
 
         let width = (reserved + text_width).ceil() as i32;
         let frame_height = placement.height;
@@ -498,7 +507,7 @@ impl Renderer {
         let subtle_brush = target.CreateSolidColorBrush(&color(state.colors.subtle, alpha), None).ok()?;
         let mark_brush = target.CreateSolidColorBrush(&color(state.colors.mark, alpha), None).ok()?;
 
-        let block_height = main_metrics.height + ref_metrics.height;
+        let block_height = main_metrics.height + ref_layout.as_ref().map_or(0.0, |(_, metrics)| metrics.height);
         let top = ((frame_height as f32 - block_height) / 2.0).round().max(0.0);
         let text_left = pad + mark_metrics.widthIncludingTrailingWhitespace + gap;
 
@@ -508,7 +517,9 @@ impl Renderer {
         let mark_top = ((frame_height as f32 - mark_metrics.height) / 2.0).round();
         target.DrawTextLayout(Vector2 { X: pad, Y: mark_top }, &self.layout("✦", &mark_format, 200.0, height, false, false)?.0, &mark_brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
         target.DrawTextLayout(Vector2 { X: text_left, Y: top }, &main_layout, &text_brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
-        target.DrawTextLayout(Vector2 { X: text_left, Y: top + main_metrics.height }, &ref_layout, &subtle_brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
+        if let Some((layout, _)) = &ref_layout {
+            target.DrawTextLayout(Vector2 { X: text_left, Y: top + main_metrics.height }, layout, &subtle_brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
+        }
         if state.hovered {
             // Same affordance as the prototype: an underline under the main line on hover.
             let line_y = top + main_metrics.height - (2.0 * scale).round();
@@ -517,6 +528,6 @@ impl Renderer {
             target.FillRectangle(&D2D_RECT_F { left: line_left, top: line_y, right: line_right, bottom: line_y + scale.round().max(1.0) }, &text_brush);
         }
         target.EndDraw(None, None).ok()?;
-                Some(Frame { dc, bitmap, previous, width, height: frame_height })
+        Some(Frame { dc, bitmap, previous, width, height: frame_height })
     }
 }

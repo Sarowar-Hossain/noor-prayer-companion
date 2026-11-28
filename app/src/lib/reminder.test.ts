@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { currentVerse, referenceBn, shownText, toBengaliDigits } from '@/lib/reminder'
+import { cleanLine, missingVerses, moveItem, newCustomItem, referenceBn, toBengaliDigits } from '@/lib/reminder'
 import type { ReminderCatalog, ReminderVerse } from '@/services/native'
 import { appSettingsSchema, defaultSettings, defaultTaskbarReminder } from '@/types/settings'
 
@@ -14,15 +14,34 @@ describe('taskbar reminder helpers', () => {
     expect(referenceBn(part)).toBe('সূরা আল-বাকারা · ২:২৮৬ · আয়াতের অংশ')
   })
 
-  it('never invents a Bengali meaning: falls back to the verified Arabic', () => {
-    expect(shownText(whole, 'bn')).toEqual({ text: 'full', rtl: true })
-    expect(shownText(part, 'ar')).toEqual({ text: 'long', rtl: true })
-    expect(shownText({ ...whole, meaningBn: 'cleared meaning' }, 'bn')).toEqual({ text: 'cleared meaning', rtl: false })
+  it('keeps custom text as typed, only collapsing line breaks and spaces', () => {
+    const item = newCustomItem('  ধৈর্য\n  ধরো   ', ' — আমি ', [])
+    expect(item).toMatchObject({ kind: 'custom', text: 'ধৈর্য ধরো', label: '— আমি', enabled: true })
+    expect(item?.id).toMatch(/^c-/)
+    expect(cleanLine('a\tb')).toBe('a b')
   })
 
-  it('resolves an unknown saved verse to the first one', () => {
-    expect(currentVerse(catalog, { ...defaultTaskbarReminder, currentVerseId: '2-286' }).id).toBe('2-286')
-    expect(currentVerse(catalog, { ...defaultTaskbarReminder, currentVerseId: 'gone' }).id).toBe('94-5')
+  it('rejects empty or overlong custom text and a full list', () => {
+    expect(newCustomItem('   ', '', [])).toBeNull()
+    expect(newCustomItem('ক'.repeat(201), '', [])).toBeNull()
+    expect(newCustomItem('ক'.repeat(200), '', [])).not.toBeNull()
+    const existing = Array.from({ length: 100 }, (_, index) => ({ id: `c-${index}`, kind: 'custom' as const, text: 'x', label: '', enabled: true }))
+    expect(newCustomItem('one more', '', existing)).toBeNull()
+  })
+
+  it('reorders by one step and ignores moves past the ends', () => {
+    expect(moveItem(['a', 'b', 'c'], 1, -1)).toEqual(['b', 'a', 'c'])
+    expect(moveItem(['a', 'b', 'c'], 1, 1)).toEqual(['a', 'c', 'b'])
+    expect(moveItem(['a', 'b', 'c'], 0, -1)).toEqual(['a', 'b', 'c'])
+    expect(moveItem(['a', 'b', 'c'], 2, 1)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('lists bundled verses that are missing from the user list', () => {
+    const items = [
+      { id: '94-5', kind: 'verse' as const, text: '', label: '', enabled: true },
+      { id: 'c-1', kind: 'custom' as const, text: 'my own', label: '', enabled: true },
+    ]
+    expect(missingVerses(catalog, items).map(verse => verse.id)).toEqual(['2-286'])
   })
 })
 
@@ -31,7 +50,14 @@ describe('taskbar reminder settings schema', () => {
     const { taskbarReminder: _omitted, ...legacy } = defaultSettings
     void _omitted
     const parsed = appSettingsSchema.parse(legacy)
-    expect(parsed.taskbarReminder).toEqual({ shown: true, language: 'bn', intervalMinutes: 60, paused: false, currentVerseId: '', lastChangedAt: 0 })
+    expect(parsed.taskbarReminder).toEqual({ shown: true, language: 'bn', intervalMinutes: 60, paused: false, currentItemId: '', lastChangedAt: 0, monitor: 'all', items: [] })
+  })
+
+  it('rejects malformed list items', () => {
+    const bad = { ...defaultTaskbarReminder, items: [{ id: 'c-1', kind: 'quote', text: 'x', label: '', enabled: true }] }
+    expect(appSettingsSchema.safeParse({ ...defaultSettings, taskbarReminder: bad }).success).toBe(false)
+    const long = { ...defaultTaskbarReminder, items: [{ id: 'c-1', kind: 'custom', text: 'x'.repeat(201), label: '', enabled: true }] }
+    expect(appSettingsSchema.safeParse({ ...defaultSettings, taskbarReminder: long }).success).toBe(false)
   })
 
   it('rejects unsupported intervals and languages', () => {

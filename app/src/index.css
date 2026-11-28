@@ -487,3 +487,35 @@ html.reminder-route-root, body.reminder-route-body { background: #fbfdfd; min-wi
 .reminder-actions button { padding: 9px 11px; border-radius: 9px; border: 1px solid #d8e7e2; background: #eff7f3; color: #326d61; font-weight: 600; font-size: 13px; }
 .reminder-actions .reminder-primary { background: #347e70; border-color: #347e70; color: #fff; }
 .reminder-card button:focus-visible { outline: 2px solid #398f83; outline-offset: 2px; }
+
+/* ---- Taskbar reminder: message list ---- */
+.reminder-list-head { display: flex; align-items: center; justify-content: space-between; margin: 22px 0 8px; }
+.reminder-list-head h3 { margin: 0; font-size: 17px; }
+.reminder-add { display: grid; gap: 6px; padding: 14px; margin-bottom: 12px; border: 1px solid var(--subtle-border); border-radius: 12px; background: var(--deep); }
+.reminder-add label { font-weight: 600; font-size: 14px; }
+.reminder-add small { color: var(--secondary-text); font-size: 12px; line-height: 1.5; }
+.reminder-add-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) auto; gap: 8px; }
+.reminder-add input, .reminder-edit input { min-width: 0; border: 1px solid var(--subtle-border); border-radius: 9px; background: var(--base); color: var(--primary-text); padding: 9px 11px; font-size: 14px; }
+.reminder-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.reminder-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--subtle-border); border-radius: 12px; background: var(--deep); }
+.reminder-item.is-current { border-color: var(--gold); }
+.reminder-item.is-off .reminder-item-body { opacity: .5; }
+.reminder-item-number { color: var(--secondary-text); font-size: 13px; text-align: center; }
+.reminder-item-body { display: grid; gap: 2px; min-width: 0; }
+.reminder-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-family: "Segoe UI", "Nirmala UI", "Traditional Arabic", sans-serif; }
+.reminder-item-title em { color: var(--gold); font-style: normal; font-size: 12px; }
+.reminder-item-body small { color: var(--secondary-text); font-size: 12px; }
+.reminder-item-actions { display: flex; align-items: center; gap: 6px; }
+.reminder-item-actions button { border: 1px solid var(--subtle-border); border-radius: 8px; background: transparent; color: var(--primary-text); padding: 5px 9px; font-size: 13px; }
+.reminder-item-actions button:disabled { opacity: .35; cursor: default; }
+.reminder-item-actions .danger { color: var(--destructive); }
+.reminder-inline-link { border: 0; padding: 0; background: transparent; color: var(--gold); text-decoration: underline; font: inherit; }
+.reminder-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.reminder-edit input:first-child { flex: 2 1 220px; }
+.reminder-edit input:nth-child(2) { flex: 1 1 140px; }
+@media (max-width: 900px) { .reminder-add-fields { grid-template-columns: 1fr; } .reminder-item { grid-template-columns: 24px minmax(0, 1fr); } .reminder-item-actions { grid-column: 1 / -1; flex-wrap: wrap; } }
+
+/* ---- detail card: custom message ---- */
+.reminder-custom { margin: 14px 0 10px; text-align: center; color: #1f4f48; font-size: 22px; font-weight: 600; line-height: 1.6; overflow-wrap: anywhere; user-select: text; font-family: "Segoe UI Variable", "Segoe UI", "Nirmala UI", "Traditional Arabic", sans-serif; }
+
+.reminder-preview.is-solo .reminder-preview-text { font-size: 22px; }

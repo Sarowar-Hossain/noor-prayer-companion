@@ -5,6 +5,8 @@ pub mod catalog;
 #[cfg(windows)]
 pub mod controller;
 pub mod layout;
+pub mod monitors;
+pub mod playlist;
 #[cfg(windows)]
 pub mod overlay;
 #[cfg(windows)]

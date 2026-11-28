@@ -1,50 +1,89 @@
-//! Read-only observation of the primary Windows taskbar. Nothing here writes to
-//! Explorer, the registry or any system file.
+//! Read-only observation of the Windows taskbars (primary and secondary).
+//! Nothing here writes to Explorer, the registry or any system file.
 
 use super::layout::{relative_luminance, Probe, Rect};
+use super::monitors::MonitorInfo;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use windows::core::{w, BSTR, PCWSTR};
-use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::Foundation::{COLORREF, HWND, RECT};
-use windows::Win32::Graphics::Gdi::{GetDC, GetMonitorInfoW, GetPixel, MonitorFromWindow, ReleaseDC, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+use windows::core::{w, BOOL, BSTR, PCWSTR};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetDC, GetMonitorInfoW, GetPixel, MonitorFromWindow, ReleaseDC, HDC, HMONITOR, MONITORINFO,
+    MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, TreeScope_Descendants, UIA_AutomationIdPropertyId,
+    UIA_ClassNamePropertyId,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows::Win32::UI::Shell::{
-    SHAppBarMessage, SHQueryUserNotificationState, ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA,
-    QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+    SHAppBarMessage, SHQueryUserNotificationState, ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA, QUNS_PRESENTATION_MODE,
+    QUNS_RUNNING_D3D_FULL_SCREEN,
 };
-use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowRect, GW_HWNDPREV};
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, FindWindowW, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowRect, GW_HWNDPREV,
+};
 
-#[derive(Debug, Clone, Copy)]
+const MONITORINFOF_PRIMARY: u32 = 1;
+
+#[derive(Debug, Clone)]
 pub struct Measurement {
+    /// Monitor device name, e.g. `\\.\DISPLAY2`.
+    pub id: String,
+    pub primary: bool,
+    /// The taskbar window (isize so it can cross threads).
+    pub tray: isize,
     pub probe: Probe,
-    /// The taskbar is above the overlay in the topmost z-order.
-    pub overlay_covered: bool,
     /// Relative luminance (0..1) of the taskbar, sampled from the screen.
     pub luminance: Option<f32>,
 }
 
-pub struct Watcher {
-    automation: IUIAutomation,
+struct TaskbarWindow {
+    tray: HWND,
+    monitor: HMONITOR,
+    id: String,
+    primary: bool,
+}
+
+#[derive(Default)]
+struct Cache {
     start: Option<IUIAutomationElement>,
     widgets: Option<IUIAutomationElement>,
-    widgets_checked: Option<Instant>,
+    checked: Option<Instant>,
+}
+
+pub struct Watcher {
+    automation: IUIAutomation,
+    cache: HashMap<isize, Cache>,
     widgets_setting: Option<u32>,
-    overlay_hwnd: isize,
 }
 
 fn rect_of(element: &IUIAutomationElement) -> Option<RECT> {
     unsafe { element.CurrentBoundingRectangle().ok() }
 }
 
-fn find_by_id(automation: &IUIAutomation, root: &IUIAutomationElement, id: &str) -> Option<IUIAutomationElement> {
+fn find_by_property(automation: &IUIAutomation, root: &IUIAutomationElement, property: windows::Win32::UI::Accessibility::UIA_PROPERTY_ID, value: &str) -> Option<IUIAutomationElement> {
     unsafe {
-        let condition = automation.CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from(BSTR::from(id))).ok()?;
+        let condition = automation.CreatePropertyCondition(property, &VARIANT::from(BSTR::from(value))).ok()?;
         root.FindFirst(TreeScope_Descendants, &condition).ok()
+    }
+}
+
+/// Left edge of the left-most app button, for taskbars that have no Start button.
+fn leftmost_app_button(automation: &IUIAutomation, root: &IUIAutomationElement) -> Option<i32> {
+    unsafe {
+        let condition = automation.CreatePropertyCondition(UIA_ClassNamePropertyId, &VARIANT::from(BSTR::from("Taskbar.TaskListButtonAutomationPeer"))).ok()?;
+        let all = root.FindAll(TreeScope_Descendants, &condition).ok()?;
+        let mut left: Option<i32> = None;
+        for index in 0..all.Length().ok()? {
+            if let Some(rect) = all.GetElement(index).ok().as_ref().and_then(rect_of).filter(|r| r.right > r.left) {
+                left = Some(left.map_or(rect.left, |current| current.min(rect.left)));
+            }
+        }
+        left
     }
 }
 
@@ -67,103 +106,181 @@ fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buffer[..length.min(buffer.len())])
 }
 
+fn device_name(info: &MONITORINFOEXW) -> String {
+    let end = info.szDevice.iter().position(|&c| c == 0).unwrap_or(info.szDevice.len());
+    String::from_utf16_lossy(&info.szDevice[..end])
+}
+
+unsafe fn monitor_details(monitor: HMONITOR) -> Option<(String, bool, RECT)> {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    if !GetMonitorInfoW(monitor, &mut info as *mut MONITORINFOEXW as *mut MONITORINFO).as_bool() { return None }
+    Some((device_name(&info), info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0, info.monitorInfo.rcMonitor))
+}
+
+/// "\\.\DISPLAY2" becomes "Display 2".
+fn friendly_name(device: &str) -> String {
+    let digits: String = device.chars().rev().take_while(|c| c.is_ascii_digit()).collect::<Vec<_>>().into_iter().rev().collect();
+    if digits.is_empty() { device.to_string() } else { format!("Display {digits}") }
+}
+
+/// Every taskbar window: the primary one and one per secondary monitor.
+fn taskbar_windows() -> Vec<TaskbarWindow> {
+    let mut found = Vec::new();
+    unsafe {
+        let mut windows_found: Vec<HWND> = Vec::new();
+        if let Ok(primary) = FindWindowW(w!("Shell_TrayWnd"), None) { windows_found.push(primary); }
+        let mut previous: Option<HWND> = None;
+        while let Ok(next) = FindWindowExW(None, previous, w!("Shell_SecondaryTrayWnd"), None) {
+            if next.0.is_null() { break }
+            windows_found.push(next);
+            previous = Some(next);
+        }
+        for tray in windows_found {
+            let monitor = MonitorFromWindow(tray, MONITOR_DEFAULTTONEAREST);
+            if let Some((id, primary, _)) = monitor_details(monitor) { found.push(TaskbarWindow { tray, monitor, id, primary }); }
+        }
+    }
+    found
+}
+
+unsafe extern "system" fn collect_monitor(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
+    let list = &mut *(data.0 as *mut Vec<HMONITOR>);
+    list.push(monitor);
+    BOOL(1)
+}
+
+/// Connected monitors, primary first, with whether each has a taskbar.
+pub fn list_monitors() -> Vec<MonitorInfo> {
+    // Report true pixel sizes whatever the calling thread's DPI awareness is.
+    let previous = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let taskbars: Vec<String> = taskbar_windows().into_iter().map(|t| t.id).collect();
+    let mut handles: Vec<HMONITOR> = Vec::new();
+    unsafe { let _ = EnumDisplayMonitors(None, None, Some(collect_monitor), LPARAM(&mut handles as *mut Vec<HMONITOR> as isize)); }
+    let mut monitors: Vec<MonitorInfo> = handles.into_iter().filter_map(|handle| unsafe { monitor_details(handle) }).map(|(id, primary, rect)| {
+        let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+        let name = friendly_name(&id);
+        MonitorInfo {
+            label: if primary { format!("{name} (main)") } else { name },
+            has_taskbar: taskbars.contains(&id),
+            id, primary, width, height,
+        }
+    }).collect();
+    monitors.sort_by(|a, b| b.primary.cmp(&a.primary).then_with(|| a.id.cmp(&b.id)));
+    unsafe { SetThreadDpiAwarenessContext(previous); }
+    monitors
+}
+
 impl Watcher {
     /// Must be created on the thread that will use it (initialises COM there).
-    pub fn new(overlay_hwnd: isize) -> Result<Self, String> {
+    pub fn new() -> Result<Self, String> {
         unsafe {
             let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
-            Ok(Self { automation, start: None, widgets: None, widgets_checked: None, widgets_setting: None, overlay_hwnd })
+            Ok(Self { automation, cache: HashMap::new(), widgets_setting: None })
         }
     }
 
     /// Drop cached UI Automation elements (Explorer restarted or layout rebuilt).
-    pub fn forget(&mut self) {
-        self.start = None;
-        self.widgets = None;
-        self.widgets_checked = None;
-    }
+    pub fn forget(&mut self) { self.cache.clear(); }
 
-    fn locate(&mut self, tray: HWND) {
-        let Ok(root) = (unsafe { self.automation.ElementFromHandle(tray) }) else { return };
-        self.start = find_by_id(&self.automation, &root, "StartButton");
-        self.widgets = find_by_id(&self.automation, &root, "WidgetsButton");
-        self.widgets_checked = Some(Instant::now());
-    }
+    /// Measure every taskbar. Cheap parts always; UI Automation only where a
+    /// reminder could actually be drawn.
+    pub fn measure_all(&mut self) -> Vec<Measurement> {
+        let taskbars = taskbar_windows();
+        let seen: Vec<isize> = taskbars.iter().map(|t| t.tray.0 as isize).collect();
+        self.cache.retain(|hwnd, _| seen.contains(hwnd));
+        let setting = widgets_setting();
+        let widgets_changed = setting != self.widgets_setting;
+        self.widgets_setting = setting;
 
-    pub fn measure(&mut self) -> Option<Measurement> {
-        unsafe {
-            let tray = FindWindowW(w!("Shell_TrayWnd"), None).ok()?;
-            let mut bounds = RECT::default();
-            GetWindowRect(tray, &mut bounds).ok()?;
-            let dpi = GetDpiForWindow(tray);
-            let taskbar = Rect { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom };
-
+        let (auto_hide, global_fullscreen) = unsafe {
             let mut appbar = APPBARDATA { cbSize: std::mem::size_of::<APPBARDATA>() as u32, ..Default::default() };
             let auto_hide = (SHAppBarMessage(ABM_GETSTATE, &mut appbar) as u32 & ABS_AUTOHIDE) != 0;
-            let fullscreen_app = self.fullscreen_app_active(tray);
+            let state = SHQueryUserNotificationState().ok();
+            (auto_hide, state == Some(QUNS_RUNNING_D3D_FULL_SCREEN) || state == Some(QUNS_PRESENTATION_MODE))
+        };
 
-            // Skip the (comparatively expensive) automation work when we will hide anyway.
-            let mut start_left = None;
-            let mut widgets_right = None;
+        let mut measurements = Vec::new();
+        for taskbar in taskbars {
+            let mut bounds = RECT::default();
+            if unsafe { GetWindowRect(taskbar.tray, &mut bounds) }.is_err() { continue }
+            let dpi = unsafe { GetDpiForWindow(taskbar.tray) };
+            let rect = Rect { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom };
+            let fullscreen_app = global_fullscreen || unsafe { foreground_covers(taskbar.monitor, taskbar.tray) };
+
+            let (mut start_left, mut widgets_right) = (None, None);
             if !auto_hide && !fullscreen_app {
-                let setting = widgets_setting();
-                let stale = self.widgets_checked.map_or(true, |at| at.elapsed() > Duration::from_secs(20));
-                if self.start.is_none() || stale || setting != self.widgets_setting {
-                    self.locate(tray);
-                    self.widgets_setting = setting;
-                }
-                let start_rect = self.start.as_ref().and_then(rect_of);
-                if start_rect.is_none() && self.start.is_some() {
-                    // Stale element (Explorer rebuilt the taskbar): find it again once.
-                    self.locate(tray);
-                }
-                let start_rect = self.start.as_ref().and_then(rect_of);
-                start_left = start_rect.filter(|r| r.right > r.left).map(|r| r.left);
-                widgets_right = self.widgets.as_ref().and_then(rect_of).filter(|r| r.right > r.left).map(|r| r.right);
+                (start_left, widgets_right) = self.anchors(taskbar.tray, widgets_changed);
             }
-
-            let overlay_covered = self.overlay_below(tray);
-            let luminance = if auto_hide || fullscreen_app { None } else { sample_luminance(taskbar) };
-            Some(Measurement {
-                probe: Probe { taskbar, dpi, auto_hide, fullscreen_app, start_left, widgets_right },
-                overlay_covered,
+            let luminance = if auto_hide || fullscreen_app { None } else { sample_luminance(rect) };
+            measurements.push(Measurement {
+                id: taskbar.id, primary: taskbar.primary, tray: taskbar.tray.0 as isize,
+                probe: Probe { taskbar: rect, dpi, auto_hide, fullscreen_app, start_left, widgets_right },
                 luminance,
-            })
+            });
         }
+        measurements
     }
 
-    unsafe fn fullscreen_app_active(&self, tray: HWND) -> bool {
-        if let Ok(state) = SHQueryUserNotificationState() {
-            if state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE { return true }
+    /// Left edge of the first icon (Start button) and, if present at the far
+    /// left, the right edge of the Widgets button.
+    fn anchors(&mut self, tray: HWND, widgets_changed: bool) -> (Option<i32>, Option<i32>) {
+        let key = tray.0 as isize;
+        let automation = self.automation.clone();
+        let cache = self.cache.entry(key).or_default();
+        let stale = cache.checked.map_or(true, |at| at.elapsed() > Duration::from_secs(20));
+        let locate = |cache: &mut Cache| {
+            let Ok(root) = (unsafe { automation.ElementFromHandle(tray) }) else { return };
+            cache.start = find_by_property(&automation, &root, UIA_AutomationIdPropertyId, "StartButton");
+            cache.widgets = find_by_property(&automation, &root, UIA_AutomationIdPropertyId, "WidgetsButton");
+            cache.checked = Some(Instant::now());
+        };
+        if cache.start.is_none() || stale || widgets_changed { locate(cache); }
+        if cache.start.as_ref().and_then(rect_of).is_none() && cache.start.is_some() {
+            // Stale element (Explorer rebuilt the taskbar): find it again once.
+            locate(cache);
         }
-        let foreground = GetForegroundWindow();
-        if foreground.0.is_null() || foreground == tray || foreground.0 as isize == self.overlay_hwnd { return false }
-        if matches!(class_name(foreground).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") { return false }
-        let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
-        if monitor != MonitorFromWindow(tray, MONITOR_DEFAULTTONEAREST) { return false }
-        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let mut window = RECT::default();
-        if !GetMonitorInfoW(monitor, &mut info).as_bool() || GetWindowRect(foreground, &mut window).is_err() { return false }
-        let screen = info.rcMonitor;
-        window.left <= screen.left && window.top <= screen.top && window.right >= screen.right && window.bottom >= screen.bottom
+        let start_left = cache.start.as_ref().and_then(rect_of).filter(|r| r.right > r.left).map(|r| r.left)
+            .or_else(|| {
+                // Some secondary taskbars have no Start button: use the first app icon.
+                let root = unsafe { automation.ElementFromHandle(tray) }.ok()?;
+                leftmost_app_button(&automation, &root)
+            });
+        let widgets_right = cache.widgets.as_ref().and_then(rect_of).filter(|r| r.right > r.left).map(|r| r.right);
+        (start_left, widgets_right)
     }
 
     /// True if the taskbar sits above the overlay (it re-raises itself on click).
-    unsafe fn overlay_below(&self, tray: HWND) -> bool {
-        let mut current = HWND(self.overlay_hwnd as *mut _);
-        for _ in 0..400 {
-            match GetWindow(current, GW_HWNDPREV) {
-                Ok(previous) if !previous.0.is_null() => {
-                    if previous == tray { return true }
-                    current = previous;
+    pub fn covered(tray: isize, overlay: isize) -> bool {
+        unsafe {
+            let tray = HWND(tray as *mut _);
+            let mut current = HWND(overlay as *mut _);
+            for _ in 0..400 {
+                match GetWindow(current, GW_HWNDPREV) {
+                    Ok(previous) if !previous.0.is_null() => {
+                        if previous == tray { return true }
+                        current = previous;
+                    }
+                    _ => return false,
                 }
-                _ => return false,
             }
+            false
         }
-        false
     }
+}
+
+/// A foreground window that covers a whole monitor (a fullscreen app or video).
+unsafe fn foreground_covers(monitor: HMONITOR, tray: HWND) -> bool {
+    let foreground = GetForegroundWindow();
+    if foreground.0.is_null() || foreground == tray { return false }
+    if matches!(class_name(foreground).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "NoorTaskbarReminderOverlay") { return false }
+    if MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST) != monitor { return false }
+    let Some((_, _, screen)) = monitor_details(monitor) else { return false };
+    let mut window = RECT::default();
+    if GetWindowRect(foreground, &mut window).is_err() { return false }
+    window.left <= screen.left && window.top <= screen.top && window.right >= screen.right && window.bottom >= screen.bottom
 }
 
 /// Average relative luminance of a few taskbar pixels left of the overlay.

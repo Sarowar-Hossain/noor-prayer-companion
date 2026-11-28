@@ -42,7 +42,25 @@ export type ReminderCatalog = {
   verses: ReminderVerse[]
 }
 
-export type ReminderStatus = { visible: boolean; hiddenReason: string | null }
+/** Resolved natively: exactly what the taskbar line shows now. */
+export type ReminderView = {
+  id: string
+  kind: 'verse' | 'custom'
+  text: string
+  rtl: boolean
+  reference: string
+  isExcerpt: boolean
+  verse: { id: string; arabic: string; meaningBn: string | null } | null
+}
+
+export type ReminderStatus = { visible: boolean; hiddenReason: string | null; shownOn: string[] }
+
+export type ReminderMonitor = { id: string; label: string; primary: boolean; width: number; height: number; hasTaskbar: boolean }
+
+export async function loadReminderMonitors(): Promise<ReminderMonitor[]> {
+  if (!window.__TAURI__) return []
+  return window.__TAURI__.core.invoke<ReminderMonitor[]>('get_reminder_monitors')
+}
 
 let catalogRequest: Promise<ReminderCatalog | null> | undefined
 
@@ -51,6 +69,16 @@ export function loadReminderCatalog(): Promise<ReminderCatalog | null> {
   if (!window.__TAURI__) return Promise.resolve(null)
   catalogRequest ??= window.__TAURI__.core.invoke<ReminderCatalog>('get_taskbar_catalog')
   return catalogRequest
+}
+
+export async function loadReminderView(): Promise<ReminderView | null> {
+  if (!window.__TAURI__) return null
+  return window.__TAURI__.core.invoke<ReminderView | null>('get_reminder_view')
+}
+
+export async function reminderShow(id: string): Promise<void> {
+  if (!window.__TAURI__) return
+  await window.__TAURI__.core.invoke('reminder_show', { id })
 }
 
 export async function reminderAction(action: 'next' | 'togglePause' | 'closeDetail'): Promise<void> {

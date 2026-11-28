@@ -30,6 +30,8 @@ pub struct Probe {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hidden {
     TurnedOff,
+    /// Every entry in the list is disabled, removed or empty.
+    NoItems,
     NoTaskbar,
     AutoHide,
     FullscreenApp,
@@ -47,6 +49,31 @@ pub struct Slot {
     pub max_width: i32,
     pub height: i32,
     pub dpi: u32,
+}
+
+pub const MONITOR_ALL: &str = "all";
+pub const MONITOR_PRIMARY: &str = "primary";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskbarRef {
+    /// Monitor device name, e.g. `\\.\DISPLAY2`.
+    pub id: String,
+    pub primary: bool,
+}
+
+/// Taskbars that should show the reminder for the saved `choice`: "all", "primary"
+/// or one monitor's device name. A chosen monitor that is unplugged (or has no
+/// taskbar) falls back to the primary one so the reminder is never lost.
+pub fn select_taskbars<'a>(choice: &str, taskbars: &'a [TaskbarRef]) -> Vec<&'a TaskbarRef> {
+    let primary = || taskbars.iter().filter(|t| t.primary).collect::<Vec<_>>();
+    match choice {
+        MONITOR_ALL => taskbars.iter().collect(),
+        MONITOR_PRIMARY => primary(),
+        named => {
+            let matching: Vec<_> = taskbars.iter().filter(|t| t.id == named).collect();
+            if matching.is_empty() { primary() } else { matching }
+        }
+    }
 }
 
 const LEFT_MARGIN_DIP: i32 = 18;
@@ -187,6 +214,29 @@ mod tests {
         p.start_left = Some(-1000);
         let slot = plan(true, Some(&p)).unwrap();
         assert_eq!((slot.x, slot.y), (-1920 + 18, 840));
+    }
+
+    fn two_taskbars() -> Vec<TaskbarRef> {
+        vec![TaskbarRef { id: "\\\\.\\DISPLAY1".into(), primary: true }, TaskbarRef { id: "\\\\.\\DISPLAY2".into(), primary: false }]
+    }
+
+    #[test]
+    fn monitor_choice_selects_the_right_taskbars() {
+        let bars = two_taskbars();
+        let ids = |choice: &str| select_taskbars(choice, &bars).iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids("all").len(), 2);
+        assert_eq!(ids("primary"), ["\\\\.\\DISPLAY1"]);
+        assert_eq!(ids("\\\\.\\DISPLAY2"), ["\\\\.\\DISPLAY2"]);
+    }
+
+    #[test]
+    fn an_unplugged_chosen_monitor_falls_back_to_the_primary_taskbar() {
+        let bars = two_taskbars();
+        let only_primary = &bars[..1];
+        let chosen = select_taskbars("\\\\.\\DISPLAY2", only_primary);
+        assert_eq!(chosen.len(), 1);
+        assert!(chosen[0].primary);
+        assert!(select_taskbars("all", &[]).is_empty());
     }
 
     #[test]

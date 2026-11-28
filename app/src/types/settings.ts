@@ -85,13 +85,30 @@ export interface NextPrayer extends PrayerTimeEntry {
 export const taskbarReminderLanguages = ['bn', 'ar'] as const
 export const taskbarReminderIntervals = [0, 30, 60, 120] as const
 
+export const reminderItemLimits = { items: 100, text: 200, label: 60 } as const
+
+/** A bundled verse (by catalog id) or the user's own message, shown exactly as typed. */
+export const reminderItemSchema = z.object({
+  id: z.string().min(1).max(32),
+  kind: z.enum(['verse', 'custom']),
+  text: z.string().max(reminderItemLimits.text),
+  label: z.string().max(reminderItemLimits.label),
+  enabled: z.boolean(),
+})
+
+export type ReminderItem = z.infer<typeof reminderItemSchema>
+
 export const taskbarReminderSchema = z.object({
   shown: z.boolean(),
   language: z.enum(taskbarReminderLanguages),
   intervalMinutes: z.union([z.literal(0), z.literal(30), z.literal(60), z.literal(120)]),
   paused: z.boolean(),
-  currentVerseId: z.string().max(32),
+  currentItemId: z.string().max(32),
   lastChangedAt: z.number().int().nonnegative(),
+  // "all" taskbars, the "primary" one, or one monitor's device name.
+  monitor: z.string().min(1).max(64).default('all'),
+  // The native app always sends the full ordered list; browser previews have none.
+  items: z.array(reminderItemSchema).max(reminderItemLimits.items).default([]),
 })
 
 export type TaskbarReminderSettings = z.infer<typeof taskbarReminderSchema>
@@ -101,8 +118,10 @@ export const defaultTaskbarReminder: TaskbarReminderSettings = {
   language: 'bn',
   intervalMinutes: 60,
   paused: false,
-  currentVerseId: '',
+  currentItemId: '',
   lastChangedAt: 0,
+  monitor: 'all',
+  items: [],
 }
 
 export const appSettingsSchema = z.object({

@@ -1,5 +1,5 @@
 import type { ReminderCatalog, ReminderVerse } from '@/services/native'
-import type { TaskbarReminderSettings } from '@/types/settings'
+import { reminderItemLimits, type ReminderItem } from '@/types/settings'
 
 const bengaliDigits = '০১২৩৪৫৬৭৮৯'
 
@@ -17,12 +17,31 @@ export function referenceBn(verse: ReminderVerse): string {
   return isExcerpt(verse) ? `${base} · আয়াতের অংশ` : base
 }
 
-export function currentVerse(catalog: ReminderCatalog, reminder: TaskbarReminderSettings): ReminderVerse {
-  return catalog.verses.find(verse => verse.id === reminder.currentVerseId) ?? catalog.verses[0]
+/** Collapse whitespace so a pasted multi-line quote fits the single taskbar line. */
+export function cleanLine(value: string): string {
+  // eslint-disable-next-line no-control-regex
+  return value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
-/** What the taskbar line shows: a cleared Bengali meaning, otherwise the Arabic text. */
-export function shownText(verse: ReminderVerse, language: TaskbarReminderSettings['language']): { text: string; rtl: boolean } {
-  if (language === 'bn' && verse.meaningBn) return { text: verse.meaningBn, rtl: false }
-  return { text: verse.arabicExcerpt ?? verse.arabicFull, rtl: true }
+export function newCustomItem(text: string, label: string, existing: readonly ReminderItem[]): ReminderItem | null {
+  const cleanText = cleanLine(text)
+  if (!cleanText || [...cleanText].length > reminderItemLimits.text || existing.length >= reminderItemLimits.items) return null
+  const taken = new Set(existing.map(item => item.id))
+  let id = ''
+  do { id = `c-${Math.random().toString(36).slice(2, 10)}` } while (taken.has(id))
+  return { id, kind: 'custom', text: cleanText, label: [...cleanLine(label)].slice(0, reminderItemLimits.label).join(''), enabled: true }
+}
+
+export function moveItem<T>(items: readonly T[], index: number, delta: -1 | 1): T[] {
+  const target = index + delta
+  if (index < 0 || index >= items.length || target < 0 || target >= items.length) return [...items]
+  const next = [...items]
+  ;[next[index], next[target]] = [next[target], next[index]]
+  return next
+}
+
+/** Bundled verses that are not in the user's list (removed earlier or added by an update). */
+export function missingVerses(catalog: ReminderCatalog, items: readonly ReminderItem[]): ReminderVerse[] {
+  const present = new Set(items.filter(item => item.kind === 'verse').map(item => item.id))
+  return catalog.verses.filter(verse => !present.has(verse.id))
 }

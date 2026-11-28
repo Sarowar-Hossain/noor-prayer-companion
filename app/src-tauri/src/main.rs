@@ -13,6 +13,8 @@ use noor::{
     taskbar::{
         catalog::Catalog,
         controller::{ClickInfo, Hooks, ReminderController, ReminderStatus},
+        monitors::MonitorInfo,
+        playlist::{self, ReminderView},
     },
     widget_window::{self, WindowBounds, WorkArea},
 };
@@ -156,7 +158,7 @@ fn save_settings(
         let path = settings_path(&app)?;
         // The reminder controller owns the verse position; a stale dashboard copy must not rewind it.
         let on_disk = settings::load_from(&path)?.settings.taskbar_reminder;
-        settings.taskbar_reminder.current_verse_id = on_disk.current_verse_id;
+        settings.taskbar_reminder.current_item_id = on_disk.current_item_id;
         settings.taskbar_reminder.last_changed_at = on_disk.last_changed_at;
         settings::save_to(&path, &settings)?;
     }
@@ -221,7 +223,13 @@ fn persist_reminder(app: &tauri::AppHandle, reminder: TaskbarReminderSettings) {
         let _guard = writer.lock().map_err(|_| "Settings writer is unavailable")?;
         let path = settings_path(app)?;
         let mut settings = settings::load_from(&path)?.settings;
-        settings.taskbar_reminder = reminder;
+        // Only the controller's own state is written back; the list, language and
+        // interval belong to the dashboard and must not be overwritten by a stale copy.
+        let target = &mut settings.taskbar_reminder;
+        target.current_item_id = reminder.current_item_id;
+        target.last_changed_at = reminder.last_changed_at;
+        target.paused = reminder.paused;
+        target.shown = reminder.shown;
         settings::save_to(&path, &settings)?;
         Ok(settings)
     })();
@@ -250,18 +258,27 @@ fn toggle_detail(app: &tauri::AppHandle, click: ClickInfo) {
         let _ = window.hide();
         return;
     }
-    let Ok(Some(monitor)) = window.primary_monitor() else { return };
+    // The card opens on the monitor whose taskbar was clicked.
+    let (center_x, center_y) = ((click.left + click.right) / 2, (click.top + click.bottom) / 2);
+    let monitors = window.available_monitors().unwrap_or_default();
+    let clicked = monitors.into_iter().find(|monitor| {
+        let (position, size) = (monitor.position(), monitor.size());
+        center_x >= position.x && center_x < position.x + size.width as i32 && center_y >= position.y && center_y < position.y + size.height as i32
+    });
+    let Some(monitor) = clicked.or_else(|| window.primary_monitor().ok().flatten()) else { return };
     let scale = monitor.scale_factor();
     let area = monitor.work_area();
-    let width = (420.0 * scale).round() as i32;
-    let height = (372.0 * scale).round() as i32;
     let gap = (10.0 * scale).round() as i32;
+    // Move onto the target monitor first so Windows applies that monitor's scaling,
+    // then size the card and place it using the size it really ended up with.
+    let _ = window.set_position(PhysicalPosition::new(area.position.x, area.position.y));
+    let _ = window.set_size(PhysicalSize::new((420.0 * scale).round() as u32, (372.0 * scale).round() as u32));
+    let (width, height) = window.outer_size().map(|size| (size.width as i32, size.height as i32)).unwrap_or(((420.0 * scale).round() as i32, (372.0 * scale).round() as i32));
     let min_x = area.position.x;
     let max_x = area.position.x + area.size.width as i32 - width;
     let x = click.left.clamp(min_x, max_x.max(min_x));
     let above = click.top - gap - height;
     let y = if above >= area.position.y { above } else { (click.bottom + gap).min(area.position.y + area.size.height as i32 - height) };
-    let _ = window.set_size(PhysicalSize::new(width as u32, height as u32));
     let _ = window.set_position(PhysicalPosition::new(x, y));
     DETAIL_SHOWN_AT.store(now_millis(), Ordering::Relaxed);
     let _ = window.show();
@@ -271,6 +288,28 @@ fn toggle_detail(app: &tauri::AppHandle, click: ClickInfo) {
 #[tauri::command]
 fn get_taskbar_catalog() -> Catalog {
     Catalog::bundled().clone()
+}
+
+/// What the taskbar is (or would be) showing, resolved natively so the card and
+/// the settings preview never disagree with the overlay.
+#[tauri::command]
+fn get_reminder_view(app: tauri::AppHandle) -> Result<Option<ReminderView>, String> {
+    let reminder = settings::load_from(&settings_path(&app)?)?.settings.taskbar_reminder;
+    Ok(playlist::view(&reminder, Catalog::bundled()))
+}
+
+#[tauri::command]
+fn reminder_show(controller: tauri::State<'_, Arc<ReminderController>>, id: String) {
+    controller.show_item(id);
+}
+
+/// Connected monitors for the "which monitor" setting (Windows only).
+#[tauri::command]
+fn get_reminder_monitors() -> Vec<MonitorInfo> {
+    #[cfg(windows)]
+    { noor::taskbar::watcher::list_monitors() }
+    #[cfg(not(windows))]
+    { Vec::new() }
 }
 
 #[tauri::command]
@@ -364,7 +403,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings, open_dashboard, reset_widget_position,
             get_audio_status, replace_prayer_schedule, preview_audio, stop_audio, clear_diagnostic_history,
-            get_taskbar_catalog, get_reminder_status, reminder_action, open_verse_source, open_arabic_source,
+            get_taskbar_catalog, get_reminder_view, reminder_show, get_reminder_monitors, get_reminder_status, reminder_action, open_verse_source, open_arabic_source,
         ])
         .setup(|app| {
             let settings = settings::load_from(&settings_path(&app.handle())?)?.settings;

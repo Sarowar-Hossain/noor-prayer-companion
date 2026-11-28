@@ -16,7 +16,7 @@ pub struct AppSettings {
     pub taskbar_reminder: TaskbarReminderSettings,
 }
 
-/// Taskbar Reminder preferences. `current_verse_id` and `last_changed_at`
+/// Taskbar Reminder preferences. `current_item_id` and `last_changed_at`
 /// (Unix seconds) are owned by the native rotation controller.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -25,8 +25,44 @@ pub struct TaskbarReminderSettings {
     pub language: String,
     pub interval_minutes: u32,
     pub paused: bool,
-    pub current_verse_id: String,
+    #[serde(alias = "currentVerseId")]
+    pub current_item_id: String,
     pub last_changed_at: u64,
+    /// "all" taskbars, the "primary" one, or one monitor's device name.
+    pub monitor: String,
+    /// The user's ordered list: bundled verses and their own messages.
+    pub items: Vec<ReminderItem>,
+}
+
+pub const ITEM_VERSE: &str = "verse";
+pub const ITEM_CUSTOM: &str = "custom";
+pub const MAX_ITEMS: usize = 100;
+pub const MAX_CUSTOM_CHARS: usize = 200;
+pub const MAX_LABEL_CHARS: usize = 60;
+
+/// One entry in the rotation. A `verse` entry points at the bundled, verified
+/// catalog by id. A `custom` entry is the user's own text, shown exactly as typed.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ReminderItem {
+    pub id: String,
+    pub kind: String,
+    pub text: String,
+    pub label: String,
+    pub enabled: bool,
+}
+
+impl Default for ReminderItem {
+    fn default() -> Self {
+        Self { id: String::new(), kind: ITEM_VERSE.into(), text: String::new(), label: String::new(), enabled: true }
+    }
+}
+
+impl ReminderItem {
+    pub fn verse(id: &str) -> Self { Self { id: id.into(), ..Self::default() } }
+    pub fn default_list() -> Vec<ReminderItem> {
+        crate::taskbar::catalog::Catalog::bundled().verses.iter().map(|verse| Self::verse(&verse.id)).collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -121,7 +157,7 @@ impl Default for AppSettings {
 }
 impl Default for TaskbarReminderSettings {
     fn default() -> Self {
-        Self { shown: true, language: "bn".into(), interval_minutes: 60, paused: false, current_verse_id: String::new(), last_changed_at: 0 }
+        Self { shown: true, language: "bn".into(), interval_minutes: 60, paused: false, current_item_id: String::new(), last_changed_at: 0, monitor: "all".into(), items: ReminderItem::default_list() }
     }
 }
 impl Default for PrayerSettings {
@@ -172,7 +208,9 @@ impl AppSettings {
         let reminder = &self.taskbar_reminder;
         if !["bn", "ar"].contains(&reminder.language.as_str()) { return Err("Invalid reminder language".into()) }
         if ![0, 30, 60, 120].contains(&reminder.interval_minutes) { return Err("Invalid reminder interval".into()) }
-        if reminder.current_verse_id.len() > 32 { return Err("Invalid reminder verse".into()) }
+        if reminder.current_item_id.len() > 32 { return Err("Invalid reminder item".into()) }
+        if reminder.monitor.is_empty() || reminder.monitor.chars().count() > 64 || reminder.monitor.chars().any(char::is_control) { return Err("Invalid reminder monitor".into()) }
+        reminder.validate_items()?;
         if let Some(location) = &self.location {
             if location.id.trim().is_empty() || location.label.trim().is_empty() || location.time_zone.trim().is_empty() || location.updated_at.trim().is_empty() {
                 return Err("Invalid location identity or time zone".into());
@@ -194,6 +232,27 @@ impl AppSettings {
         let offsets = &self.prayer.offsets;
         if [offsets.fajr, offsets.dhuhr, offsets.asr, offsets.maghrib, offsets.isha].iter().any(|offset| !(-120..=120).contains(offset)) {
             return Err("Invalid prayer offset".into());
+        }
+        Ok(())
+    }
+}
+
+impl TaskbarReminderSettings {
+    pub fn validate_items(&self) -> Result<(), String> {
+        if self.items.len() > MAX_ITEMS { return Err("Too many reminder items".into()) }
+        let mut seen = std::collections::HashSet::new();
+        for item in &self.items {
+            if item.id.is_empty() || item.id.len() > 32 || !seen.insert(item.id.as_str()) { return Err("Invalid or duplicate reminder item id".into()) }
+            match item.kind.as_str() {
+                ITEM_VERSE => {}
+                ITEM_CUSTOM => {
+                    let length = item.text.chars().count();
+                    if item.text.trim().is_empty() || length > MAX_CUSTOM_CHARS { return Err("Custom messages need 1 to 200 characters".into()) }
+                    if item.text.chars().any(char::is_control) || item.label.chars().any(char::is_control) { return Err("Custom messages must be a single line".into()) }
+                    if item.label.chars().count() > MAX_LABEL_CHARS { return Err("Custom message labels are limited to 60 characters".into()) }
+                }
+                _ => return Err("Unknown reminder item kind".into()),
+            }
         }
         Ok(())
     }
@@ -309,7 +368,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("settings.json");
         let mut settings = AppSettings::default();
-        settings.taskbar_reminder = TaskbarReminderSettings { shown: false, language: "ar".into(), interval_minutes: 120, paused: true, current_verse_id: "94-5".into(), last_changed_at: 1_700_000_000 };
+        settings.taskbar_reminder = TaskbarReminderSettings { shown: false, language: "ar".into(), interval_minutes: 120, paused: true, current_item_id: "94-5".into(), last_changed_at: 1_700_000_000, monitor: "\\\\.\\DISPLAY2".into(), items: vec![ReminderItem::verse("94-5"), ReminderItem { id: "c-1".into(), kind: ITEM_CUSTOM.into(), text: "ধৈর্য ধরো".into(), label: "আমার নোট".into(), enabled: true }] };
         save_to(&path, &settings).unwrap();
         assert_eq!(load_from(&path).unwrap().settings, settings);
         settings.taskbar_reminder.interval_minutes = 45;
@@ -317,6 +376,56 @@ mod tests {
         settings.taskbar_reminder.interval_minutes = 60;
         settings.taskbar_reminder.language = "en".into();
         assert!(save_to(&path, &settings).is_err());
+    }
+
+    #[test]
+    fn legacy_reminder_current_verse_id_is_still_read() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let mut legacy = serde_json::to_value(AppSettings::default()).unwrap();
+        let reminder = legacy["taskbarReminder"].as_object_mut().unwrap();
+        reminder.remove("currentItemId");
+        reminder.remove("items");
+        reminder.insert("currentVerseId".into(), "94-6".into());
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let loaded = load_from(&path).unwrap();
+        assert!(!loaded.recovered_from_corruption);
+        assert_eq!(loaded.settings.taskbar_reminder.current_item_id, "94-6");
+        assert_eq!(loaded.settings.taskbar_reminder.items, ReminderItem::default_list());
+    }
+
+    #[test]
+    fn monitor_choice_defaults_to_all_and_is_validated() {
+        let mut settings = AppSettings::default();
+        assert_eq!(settings.taskbar_reminder.monitor, "all");
+        settings.taskbar_reminder.monitor = "primary".into();
+        settings.validate().unwrap();
+        settings.taskbar_reminder.monitor = String::new();
+        assert!(settings.validate().is_err());
+        settings.taskbar_reminder.monitor = "x".repeat(65);
+        assert!(settings.validate().is_err());
+    }
+
+    #[test]
+    fn custom_messages_are_validated() {
+        let mut settings = AppSettings::default();
+        let custom = |text: &str, label: &str| ReminderItem { id: "c-1".into(), kind: ITEM_CUSTOM.into(), text: text.into(), label: label.into(), enabled: true };
+        settings.taskbar_reminder.items = vec![custom("Stay focused", "")];
+        settings.validate().unwrap();
+        settings.taskbar_reminder.items = vec![custom("   ", "")];
+        assert!(settings.validate().is_err());
+        settings.taskbar_reminder.items = vec![custom(&"ক".repeat(201), "")];
+        assert!(settings.validate().is_err());
+        settings.taskbar_reminder.items = vec![custom(&"ক".repeat(200), "")];
+        settings.validate().unwrap();
+        settings.taskbar_reminder.items = vec![custom("two\nlines", "")];
+        assert!(settings.validate().is_err());
+        settings.taskbar_reminder.items = vec![custom("ok", ""), custom("dup id", "")];
+        assert!(settings.validate().is_err());
+        settings.taskbar_reminder.items = vec![ReminderItem { kind: "other".into(), ..custom("x", "") }];
+        assert!(settings.validate().is_err());
+        settings.taskbar_reminder.items = Vec::new();
+        settings.validate().unwrap();
     }
 
     #[test]
