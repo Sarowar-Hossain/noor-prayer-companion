@@ -33,6 +33,15 @@ The updated artifacts were built with `CARGO_TARGET_DIR="$(pwd -W)\\src-tauri\\t
 
 These hashes supersede the Phase 5 artifact hashes for the widget-fix build. Install/update acceptance was intentionally not rerun on this new installer because production was left running and untouched; the earlier acceptance results apply only to the earlier Phase 5 artifact. Artifact observations are in `../proofs/widget-movement-resize/artifact-verification.txt`.
 
+## Taskbar Reminder build (phase 6), 2026-11-28
+
+Built from `app/` with `CARGO_TARGET_DIR="$(pwd -W)\\src-tauri\\target-phase-6" CARGO_NET_OFFLINE=true bash ./build-native.sh --installer` (Tauri downloaded its pinned NSIS 3.13 and `nsis_tauri_utils` 0.5.3, hash-validated).
+
+- Installer: `app/src-tauri/target-phase-6/release/bundle/nsis/Noor_0.1.0_x64-setup.exe`; **15,557,525 bytes**; SHA-256 `042B99491B81E35D4B627BAA1C10BC3A1FE4850DD53AC19DF4A0DFA68513CC3F`; `NotSigned`.
+- Installed executable (`%LOCALAPPDATA%\Noor\noor.exe`): 25,661,440 bytes; SHA-256 `03040FA5B37C0B7AD24479D58A9D6EEE08E44F2C6037FFA732B39E10F2222455`. The installer patches the executable, so its hash differs from the unbundled `target-phase-6/release/noor.exe`.
+- Silent current-user install over the existing 0.1.0 exited 0, kept one uninstall entry, preserved settings (location, volume, sign-in launch, close-to-tray) and the prayer ledger, and the Run value `Noor` still points to the installed executable with `--noor-autostart`. The reminder started on its default (on, all screens, seven verses).
+- Sign-in launch was already enabled for this installation. It is a user setting (default stays off per the PRD), not a build default.
+
 ## Reproduce the automated checks
 
 Run from `app/`:
