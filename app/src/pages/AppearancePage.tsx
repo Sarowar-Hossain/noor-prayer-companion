@@ -4,6 +4,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { WidgetSurface } from '@/components/WidgetSurface'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { TaskbarReminderSettings } from '@/components/TaskbarReminderSettings'
 import { useSettings } from '@/context/settingsStore'
 import { isNativeApp, resetNativeWidgetPosition } from '@/services/native'
 
@@ -33,6 +34,7 @@ export function AppearancePage() {
         {positionStatus && <p className="form-note" role="status">{positionStatus}</p>}
       </section>
     </div>
+    <TaskbarReminderSettings />
     <p className="inline-notice">Appearance changes save immediately and synchronize with the native widget. Location and calculation changes still use their explicit Apply action.</p>
   </>
 }

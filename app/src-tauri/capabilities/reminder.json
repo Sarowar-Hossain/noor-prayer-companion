@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "reminder-capabilities",
+  "description": "Least-privilege reminder detail card",
+  "windows": ["reminder-detail"],
+  "permissions": ["core:default"]
+}

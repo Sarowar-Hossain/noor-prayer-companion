@@ -44,7 +44,7 @@ The application must work without an account, keep settings locally, and permit 
 
 ### 1.3 Explicit non-goals (v1)
 
-- Mobile app, cloud sync, sign-in, social functionality, donations, Quran reader, qibla compass, mosque discovery, prayer-completion tracking, reminders to perform prayers, Ramadan timetable exports, custom audio downloading marketplace.
+- Mobile app, cloud sync, sign-in, social functionality, donations, Quran reader (the Taskbar Reminder, `docs/phase-6.md`, shows a handful of verified verses and is not a reader), qibla compass, mosque discovery, prayer-completion tracking, reminders to perform prayers, Ramadan timetable exports, custom audio downloading marketplace.
 - Continuous GPS tracking or silent background geolocation surveillance.
 - Guarantee of audio while Windows sleeps, hibernates, is shut down, or its audio device is unavailable.
 - Claiming computed prayer times are authoritative for every local mosque.

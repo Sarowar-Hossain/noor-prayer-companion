@@ -23,3 +23,56 @@ export async function startNativeWidgetDrag(): Promise<void> {
   if (!isNativeWidget()) throw new Error('Widget dragging is available in the native Windows widget.')
   await window.__TAURI__!.window.getCurrentWindow().startDragging()
 }
+
+export type ReminderVerse = {
+  id: string
+  surah: number
+  ayah: number
+  surahNameBn: string
+  arabicFull: string
+  arabicExcerpt?: string
+  meaningBn: string | null
+  sourceUrl: string
+}
+
+export type ReminderCatalog = {
+  catalogVersion: number
+  arabicSource: { name: string; url: string; notice: string }
+  bengaliSource: { name: string; url: string; notice: string } | null
+  verses: ReminderVerse[]
+}
+
+export type ReminderStatus = { visible: boolean; hiddenReason: string | null }
+
+let catalogRequest: Promise<ReminderCatalog | null> | undefined
+
+/** The verified verse catalog is owned by the native app; browser previews have none. */
+export function loadReminderCatalog(): Promise<ReminderCatalog | null> {
+  if (!window.__TAURI__) return Promise.resolve(null)
+  catalogRequest ??= window.__TAURI__.core.invoke<ReminderCatalog>('get_taskbar_catalog')
+  return catalogRequest
+}
+
+export async function reminderAction(action: 'next' | 'togglePause' | 'closeDetail'): Promise<void> {
+  if (!window.__TAURI__) return
+  await window.__TAURI__.core.invoke('reminder_action', { action })
+}
+
+export async function openVerseSource(verseId: string): Promise<void> {
+  if (!window.__TAURI__) throw new Error('Opening the source is available in the native Windows app.')
+  await window.__TAURI__.core.invoke('open_verse_source', { verseId })
+}
+
+export async function openArabicSource(): Promise<void> {
+  if (!window.__TAURI__) throw new Error('Opening the source is available in the native Windows app.')
+  await window.__TAURI__.core.invoke('open_arabic_source')
+}
+
+export async function loadReminderStatus(): Promise<ReminderStatus | null> {
+  if (!window.__TAURI__) return null
+  return window.__TAURI__.core.invoke<ReminderStatus>('get_reminder_status')
+}
+
+export function isReminderDetailWindow(): boolean {
+  return window.__TAURI__?.window.getCurrentWindow().label === 'reminder-detail'
+}

@@ -13,6 +13,20 @@ pub struct AppSettings {
     pub prayer: PrayerSettings,
     pub audio: AudioSettings,
     pub widget: WidgetSettings,
+    pub taskbar_reminder: TaskbarReminderSettings,
+}
+
+/// Taskbar Reminder preferences. `current_verse_id` and `last_changed_at`
+/// (Unix seconds) are owned by the native rotation controller.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TaskbarReminderSettings {
+    pub shown: bool,
+    pub language: String,
+    pub interval_minutes: u32,
+    pub paused: bool,
+    pub current_verse_id: String,
+    pub last_changed_at: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -101,7 +115,13 @@ impl Default for AppSettings {
             prayer: PrayerSettings::default(),
             audio: AudioSettings::default(),
             widget: WidgetSettings::default(),
+            taskbar_reminder: TaskbarReminderSettings::default(),
         }
+    }
+}
+impl Default for TaskbarReminderSettings {
+    fn default() -> Self {
+        Self { shown: true, language: "bn".into(), interval_minutes: 60, paused: false, current_verse_id: String::new(), last_changed_at: 0 }
     }
 }
 impl Default for PrayerSettings {
@@ -149,6 +169,10 @@ impl AppSettings {
         if !(0.0..=1.0).contains(&self.audio.app_volume) || !self.audio.app_volume.is_finite() { return Err("Invalid audio volume".into()) }
         if self.audio.selected_audio_id != "beautiful-adhan-adam-synagda" { return Err("Invalid bundled audio selection".into()) }
         if !(0.5..=1.0).contains(&self.widget.opacity) || !self.widget.opacity.is_finite() { return Err("Invalid widget opacity".into()) }
+        let reminder = &self.taskbar_reminder;
+        if !["bn", "ar"].contains(&reminder.language.as_str()) { return Err("Invalid reminder language".into()) }
+        if ![0, 30, 60, 120].contains(&reminder.interval_minutes) { return Err("Invalid reminder interval".into()) }
+        if reminder.current_verse_id.len() > 32 { return Err("Invalid reminder verse".into()) }
         if let Some(location) = &self.location {
             if location.id.trim().is_empty() || location.label.trim().is_empty() || location.time_zone.trim().is_empty() || location.updated_at.trim().is_empty() {
                 return Err("Invalid location identity or time zone".into());
@@ -265,6 +289,34 @@ mod tests {
         assert!(loaded.settings.onboarding_seen);
         assert_eq!(loaded.settings.clock_format, "24h");
         assert!(!loaded.settings.close_to_tray);
+    }
+
+    #[test]
+    fn legacy_file_without_reminder_gets_default_on_reminder() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let mut legacy = serde_json::to_value(AppSettings::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("taskbarReminder");
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let loaded = load_from(&path).unwrap();
+        assert!(!loaded.recovered_from_corruption);
+        assert!(loaded.settings.taskbar_reminder.shown);
+        assert_eq!(loaded.settings.taskbar_reminder.interval_minutes, 60);
+    }
+
+    #[test]
+    fn reminder_settings_round_trip_and_validate() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let mut settings = AppSettings::default();
+        settings.taskbar_reminder = TaskbarReminderSettings { shown: false, language: "ar".into(), interval_minutes: 120, paused: true, current_verse_id: "94-5".into(), last_changed_at: 1_700_000_000 };
+        save_to(&path, &settings).unwrap();
+        assert_eq!(load_from(&path).unwrap().settings, settings);
+        settings.taskbar_reminder.interval_minutes = 45;
+        assert!(save_to(&path, &settings).is_err());
+        settings.taskbar_reminder.interval_minutes = 60;
+        settings.taskbar_reminder.language = "en".into();
+        assert!(save_to(&path, &settings).is_err());
     }
 
     #[test]

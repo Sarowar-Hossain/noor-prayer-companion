@@ -82,6 +82,29 @@ export interface NextPrayer extends PrayerTimeEntry {
   serviceLocalDate: string
 }
 
+export const taskbarReminderLanguages = ['bn', 'ar'] as const
+export const taskbarReminderIntervals = [0, 30, 60, 120] as const
+
+export const taskbarReminderSchema = z.object({
+  shown: z.boolean(),
+  language: z.enum(taskbarReminderLanguages),
+  intervalMinutes: z.union([z.literal(0), z.literal(30), z.literal(60), z.literal(120)]),
+  paused: z.boolean(),
+  currentVerseId: z.string().max(32),
+  lastChangedAt: z.number().int().nonnegative(),
+})
+
+export type TaskbarReminderSettings = z.infer<typeof taskbarReminderSchema>
+
+export const defaultTaskbarReminder: TaskbarReminderSettings = {
+  shown: true,
+  language: 'bn',
+  intervalMinutes: 60,
+  paused: false,
+  currentVerseId: '',
+  lastChangedAt: 0,
+}
+
 export const appSettingsSchema = z.object({
   schemaVersion: z.literal(1),
   onboardingSeen: z.boolean(),
@@ -103,6 +126,7 @@ export const appSettingsSchema = z.object({
     showSeconds: z.boolean(),
     clockZone: z.enum(['prayer_location', 'pc_local']),
   }),
+  taskbarReminder: taskbarReminderSchema.default(defaultTaskbarReminder),
 })
 
 export type AppSettings = z.infer<typeof appSettingsSchema>
@@ -128,4 +152,5 @@ export const defaultSettings: AppSettings = {
     showSeconds: true,
     clockZone: 'prayer_location',
   },
+  taskbarReminder: defaultTaskbarReminder,
 }

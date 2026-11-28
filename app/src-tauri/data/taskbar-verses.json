@@ -1,0 +1,77 @@
+{
+  "catalogVersion": 1,
+  "arabicSource": {
+    "name": "Tanzil Project — Quran Text (Uthmani, Version 1.1)",
+    "url": "https://tanzil.net",
+    "notice": "Tanzil Quran Text (Uthmani, Version 1.1). Copyright (C) 2007-2026 Tanzil Project. License: Creative Commons Attribution 3.0. Permission is granted to copy and distribute verbatim copies of this text, but changing it is not allowed. This Quran text can be used in any website or application, provided that its source (Tanzil Project) is clearly indicated, and a link is made to tanzil.net. Updates: http://tanzil.net/updates/"
+  },
+  "bengaliSource": null,
+  "verses": [
+    {
+      "id": "94-5",
+      "surah": 94,
+      "ayah": 5,
+      "surahNameBn": "আশ-শারহ",
+      "arabicFull": "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا",
+      "meaningBn": null,
+      "sourceUrl": "https://quran.com/94/5"
+    },
+    {
+      "id": "94-6",
+      "surah": 94,
+      "ayah": 6,
+      "surahNameBn": "আশ-শারহ",
+      "arabicFull": "إِنَّ مَعَ ٱلْعُسْرِ يُسْرًا",
+      "meaningBn": null,
+      "sourceUrl": "https://quran.com/94/6"
+    },
+    {
+      "id": "93-3",
+      "surah": 93,
+      "ayah": 3,
+      "surahNameBn": "আদ-দুহা",
+      "arabicFull": "مَا وَدَّعَكَ رَبُّكَ وَمَا قَلَىٰ",
+      "meaningBn": null,
+      "sourceUrl": "https://quran.com/93/3"
+    },
+    {
+      "id": "2-152",
+      "surah": 2,
+      "ayah": 152,
+      "surahNameBn": "আল-বাকারা",
+      "arabicFull": "فَٱذْكُرُونِىٓ أَذْكُرْكُمْ وَٱشْكُرُوا۟ لِى وَلَا تَكْفُرُونِ",
+      "meaningBn": null,
+      "sourceUrl": "https://quran.com/2/152"
+    },
+    {
+      "id": "13-28",
+      "surah": 13,
+      "ayah": 28,
+      "surahNameBn": "আর-রাদ",
+      "arabicFull": "ٱلَّذِينَ ءَامَنُوا۟ وَتَطْمَئِنُّ قُلُوبُهُم بِذِكْرِ ٱللَّهِ ۗ أَلَا بِذِكْرِ ٱللَّهِ تَطْمَئِنُّ ٱلْقُلُوبُ",
+      "arabicExcerpt": "أَلَا بِذِكْرِ ٱللَّهِ تَطْمَئِنُّ ٱلْقُلُوبُ",
+      "meaningBn": null,
+      "sourceUrl": "https://quran.com/13/28"
+    },
+    {
+      "id": "2-286",
+      "surah": 2,
+      "ayah": 286,
+      "surahNameBn": "আল-বাকারা",
+      "arabicFull": "لَا يُكَلِّفُ ٱللَّهُ نَفْسًا إِلَّا وُسْعَهَا ۚ لَهَا مَا كَسَبَتْ وَعَلَيْهَا مَا ٱكْتَسَبَتْ ۗ رَبَّنَا لَا تُؤَاخِذْنَآ إِن نَّسِينَآ أَوْ أَخْطَأْنَا ۚ رَبَّنَا وَلَا تَحْمِلْ عَلَيْنَآ إِصْرًا كَمَا حَمَلْتَهُۥ عَلَى ٱلَّذِينَ مِن قَبْلِنَا ۚ رَبَّنَا وَلَا تُحَمِّلْنَا مَا لَا طَاقَةَ لَنَا بِهِۦ ۖ وَٱعْفُ عَنَّا وَٱغْفِرْ لَنَا وَٱرْحَمْنَآ ۚ أَنتَ مَوْلَىٰنَا فَٱنصُرْنَا عَلَى ٱلْقَوْمِ ٱلْكَـٰفِرِينَ",
+      "arabicExcerpt": "لَا يُكَلِّفُ ٱللَّهُ نَفْسًا إِلَّا وُسْعَهَا",
+      "meaningBn": null,
+      "sourceUrl": "https://quran.com/2/286"
+    },
+    {
+      "id": "2-153",
+      "surah": 2,
+      "ayah": 153,
+      "surahNameBn": "আল-বাকারা",
+      "arabicFull": "يَـٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُوا۟ ٱسْتَعِينُوا۟ بِٱلصَّبْرِ وَٱلصَّلَوٰةِ ۚ إِنَّ ٱللَّهَ مَعَ ٱلصَّـٰبِرِينَ",
+      "arabicExcerpt": "إِنَّ ٱللَّهَ مَعَ ٱلصَّـٰبِرِينَ",
+      "meaningBn": null,
+      "sourceUrl": "https://quran.com/2/153"
+    }
+  ]
+}
