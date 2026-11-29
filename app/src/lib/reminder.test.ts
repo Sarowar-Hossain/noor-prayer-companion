@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildDiagnosticsReport, cleanLine, describeReason, displayText, formatMinute, formatPrayerCountdown, isFixableReason, isOvernight, isWithinSchedule, marqueeOffset, missingVerses, moveItem, newCustomItem, newPrayerItem, parseMinute, referenceBn, referenceEn, referenceFor, reorderItem, taskbarCharBudget, toBengaliDigits } from '@/lib/reminder'
+import { freshReminder, buildDiagnosticsReport, cleanLine, describeReason, displayText, formatMinute, formatPrayerCountdown, isFixableReason, isOvernight, isWithinSchedule, marqueeOffset, missingVerses, moveItem, newCustomItem, newPrayerItem, parseMinute, referenceBn, referenceEn, referenceFor, reorderItem, taskbarCharBudget, toBengaliDigits } from '@/lib/reminder'
 import { fill, reminderDictionaries } from '@/lib/reminder-i18n'
 import type { ReminderCatalog, ReminderVerse } from '@/services/native'
 import { appSettingsSchema, defaultReminderSchedule, defaultSettings, defaultTaskbarReminder, type ReminderItem } from '@/types/settings'
@@ -189,5 +189,15 @@ describe('reminder i18n', () => {
     for (const reason of ['starting', 'turnedOff', 'noItems', 'noTaskbar', 'autoHide', 'fullscreenApp', 'verticalTaskbar', 'notMeasurable', 'noRoom', 'snoozed', 'outsideSchedule']) {
       expect(describeReason(reminderDictionaries.bn, reason)?.why, reason).toBeTruthy()
     }
+  })
+})
+
+describe('freshReminder', () => {
+  it('replaces the previous account’s list with the fresh-install list and keeps device-only choices', () => {
+    const mine = { ...defaultTaskbarReminder, monitor: 'DISPLAY2', paused: true, intervalMinutes: 15 as const, shuffle: true, currentItemId: 'c-1', items: [item({ text: 'private' })] }
+    const fresh = freshReminder(mine, catalog)
+    expect(fresh.items.map(entry => entry.id)).toEqual(['94-5', '2-286', 'prayer-next'])
+    expect(JSON.stringify(fresh)).not.toContain('private')
+    expect(fresh).toMatchObject({ currentItemId: '', intervalMinutes: 60, shuffle: false, monitor: 'DISPLAY2', paused: true })
   })
 })

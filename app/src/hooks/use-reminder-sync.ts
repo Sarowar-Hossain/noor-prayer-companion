@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useSettings } from '@/context/settingsStore'
 import { useAccount } from '@/hooks/use-account'
+import { freshReminder } from '@/lib/reminder'
+import { accountService, SYNC_OWNER_KEY } from '@/services/account'
+import { loadReminderCatalog } from '@/services/native'
 import { describeSyncError, syncOnce, type SyncStatus } from '@/services/sync'
 
 const ROUND_MS = 5 * 60 * 1000
@@ -29,9 +32,31 @@ export function useReminderSync() {
   const again = useRef(false)
   const [tick, setTick] = useState(0)
   const userId = account.status === 'signed-in' ? account.account.user.id : null
+  // The account whose list this PC is ready to sync (see the effect below).
+  const [readyUser, setReadyUser] = useState<string | null>(null)
+
+  // Another account than the one this PC's taskbar list belongs to: start from the fresh-install list, so the
+  // previous person's messages are never uploaded into (or shown for) the new account, and forget the old status.
+  useEffect(() => {
+    if (!userId) { setReadyUser(null); return }
+    let cancelled = false
+    void (async () => {
+      const owner = localStorage.getItem(SYNC_OWNER_KEY)
+      if (owner && owner !== userId) {
+        const catalog = await loadReminderCatalog().catch(() => null)
+        if (cancelled) return
+        updateRef.current(current => ({ ...current, taskbarReminder: freshReminder(current.taskbarReminder, catalog) }))
+      }
+      if (cancelled) return
+      localStorage.setItem(SYNC_OWNER_KEY, userId)
+      setStatus({ state: 'idle', lastSyncedAt: null })
+      setReadyUser(userId)
+    })()
+    return () => { cancelled = true }
+  }, [userId])
 
   useEffect(() => {
-    if (!userId) return
+    if (!userId || readyUser !== userId) return
     let disposed = false
     const run = async () => {
       if (running.current) { again.current = true; return }
@@ -52,6 +77,8 @@ export function useReminderSync() {
     }
     requestSync = () => { void run() }
     void run()
+    // Pick up name, picture and role changes made elsewhere.
+    void accountService.refreshProfile().catch(() => {})
     const timer = window.setInterval(() => void run(), ROUND_MS)
     const onFocus = () => { if (document.visibilityState === 'visible') void run() }
     document.addEventListener('visibilitychange', onFocus)
@@ -61,7 +88,7 @@ export function useReminderSync() {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onFocus)
     }
-  }, [userId, tick])
+  }, [userId, readyUser, tick])
 
   // After the user edits the list or the rotation options, sync a moment later.
   const reminder = settings.taskbarReminder

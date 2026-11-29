@@ -72,6 +72,17 @@ Two real bugs were found by the tests and fixed: the refresh-token theft respons
 
 Remaining optional: Coolify database backups, automatic deploy on push (today: Coolify → Redeploy).
 
+## Signed-in user in the dashboard (2026-11-29)
+
+- **Sidebar card** (`SidebarAccount.tsx`, replaces the old "Local & private / No account required" note): avatar or initials, name, email and a sync state (Synced / Syncing… / Offline / Sync problem). The card opens the Account page; the small button beside it opens a menu (Account, Sync now, Sign out) with arrow keys, Escape (closes only the menu, not the mobile navigation behind it), outside click, and `aria-haspopup`/`aria-expanded`. The mobile menu's focus trap now cycles through the controls Tab can reach (items with `tabindex="-1"` are skipped). Only offline and sync problems are announced to screen readers.
+- **Avatar** (`UserAvatar.tsx`): the Google picture when `avatarUrl` is an https `*.googleusercontent.com` address, else (or if it fails to load) the initials (first and last word for Latin names, first letter for Bengali and other scripts, never cutting a letter apart). The app's CSP gained `img-src 'self' https://*.googleusercontent.com` (nothing else); the image is requested with `referrerpolicy="no-referrer"`.
+- Top bar: "Offline calculation ready" with a crossed-out Wi-Fi icon read like a connection status; it now says "Calculated on this PC" (calculator icon). Overview greets "Assalamu alaikum, <first name>". The Account page shows the large avatar, name and email. Onboarding no longer says "No account is needed".
+- Bengali names: no letter-spacing, `lang="bn"` on the name, `dir="auto"`; long names and emails end in "…" (full text in the tooltip) and wrap on the Account page.
+- **Switching accounts on one PC** (bug found while reviewing): signing out cleared only the signed-in account's sync cache, and the previous person's taskbar messages stayed in the PC's settings, so the next account's first sync would have uploaded them. Now sign-out clears every sync cache, and when a different account than the list's owner (`noor.sync.owner`) signs in, the taskbar list starts from the fresh-install list (bundled verses + prayer countdown) before the first sync. The same account signing in again keeps its messages. The sync status ("Synced") also starts over for each account.
+- The stored account is written one save at a time (a slower save with an older single-use refresh token can no longer overwrite a newer one), and the name, picture and role are refreshed from `/v1/me` at each start, so a change made on another device shows up here.
+- Checked, no change needed: General Settings text (already about the account), the widget and the reminder card window (outside the sign-in gate, no account shown).
+- Tests: UI unit tests 58 (7 new), Playwright 54 (11 new in `tests/account-ui.spec.ts`; the Tab-order and mobile-menu tests were updated for the card).
+
 ## Not done yet
 
 - No email sending yet, so no email verification or password reset.

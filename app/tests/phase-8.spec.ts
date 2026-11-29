@@ -98,7 +98,7 @@ test('the account page shows the profile and devices, and signs out', async ({ p
   const calls = await mockApi(page)
   await page.goto('/#/account')
   await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible()
-  await expect(page.getByText('tester@example.com')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Profile' }).getByText('tester@example.com')).toBeVisible()
   await expect(page.getByText('Windows PC (this PC)')).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Learn from how I use reminders' })).not.toBeChecked()
   await expect(page.getByRole('button', { name: 'Delete' })).toBeDisabled()

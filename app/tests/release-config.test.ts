@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 const configPath = new URL('../src-tauri/tauri.conf.json', import.meta.url)
 const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
   version: string
-  app: { windows: { label: string; resizable?: boolean; minWidth?: number; minHeight?: number }[] }
+  app: { security: { csp: string }; windows: { label: string; resizable?: boolean; minWidth?: number; minHeight?: number }[] }
   bundle: {
     active: boolean
     targets: string[]
@@ -15,6 +15,11 @@ const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
 }
 
 describe('Windows release configuration', () => {
+  it('lets the dashboard load Google profile pictures and no other remote image', () => {
+    const imgSrc = config.app.security.csp.split(';').map(part => part.trim()).find(part => part.startsWith('img-src'))
+    expect(imgSrc).toBe("img-src 'self' https://*.googleusercontent.com")
+  })
+
   it('uses a current-user NSIS installer with local tool caching', () => {
     expect(config.bundle.active).toBe(true)
     expect(config.bundle.targets).toEqual(['nsis'])

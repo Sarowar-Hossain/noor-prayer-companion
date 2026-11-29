@@ -53,7 +53,7 @@ export function Onboarding({ open, onOpenChange }: OnboardingProps) {
       </div>
       {step === 0 && <>
         <DialogHeader><span className="setup-icon"><ShieldCheck /></span><DialogTitle>Welcome to Noor</DialogTitle><DialogDescription>A quiet, private prayer companion for your Windows desktop.</DialogDescription></DialogHeader>
-        <div className="setup-note"><ShieldCheck /><p>No account is needed. Your preferences stay on this device. Manual location setup works without a network request.</p></div>
+        <div className="setup-note"><ShieldCheck /><p>Your location, prayer times and preferences stay on this PC. Your account keeps only your taskbar messages and list. Manual location setup works without a network request.</p></div>
         <p className="setup-copy">We’ll walk through location, calculation, adhan, and your desktop widget. Prayer times stay hidden until location and calculation are confirmed.</p>
       </>}
       {step === 1 && <>

@@ -109,19 +109,44 @@ class AccountService {
     return json
   }
 
-  private async adopt(tokens: TokenResponse, user?: AccountUser) {
-    const previous = this.state.status === 'signed-in' ? this.state.account : null
-    const account: StoredAccount = {
-      serverUrl: API_URL,
-      refreshToken: tokens.refreshToken,
-      deviceId: tokens.deviceId ?? previous?.deviceId ?? null,
-      user: user ?? tokens.user ?? previous!.user,
-    }
-    // Persist before using: a refresh token that was rotated but not saved would sign the user out next start.
-    await storage.save(account)
-    this.accessToken = tokens.accessToken
-    this.accessExpiresAt = Date.now() + (tokens.accessTokenExpiresIn - 30) * 1000
-    this.set({ status: 'signed-in', account })
+  /**
+   * Saves of the stored account run one after another. The refresh token is single use: a slower
+   * save that carried an older token must never land after a newer one.
+   */
+  private saving: Promise<unknown> = Promise.resolve()
+  private serial<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.saving.then(task, task)
+    this.saving = run.catch(() => {})
+    return run
+  }
+
+  private adopt(tokens: TokenResponse, user?: AccountUser): Promise<void> {
+    return this.serial(async () => {
+      const previous = this.state.status === 'signed-in' ? this.state.account : null
+      const account: StoredAccount = {
+        serverUrl: API_URL,
+        refreshToken: tokens.refreshToken,
+        deviceId: tokens.deviceId ?? previous?.deviceId ?? null,
+        user: user ?? tokens.user ?? previous!.user,
+      }
+      // Persist before using: a refresh token that was rotated but not saved would sign the user out next start.
+      await storage.save(account)
+      this.accessToken = tokens.accessToken
+      this.accessExpiresAt = Date.now() + (tokens.accessTokenExpiresIn - 30) * 1000
+      this.set({ status: 'signed-in', account })
+    })
+  }
+
+  /** Stores a changed profile in the signed-in account (same account only) and tells the screens. */
+  private storeUser(user: AccountUser): Promise<void> {
+    return this.serial(async () => {
+      const state = this.state
+      if (state.status !== 'signed-in' || state.account.user.id !== user.id) return
+      if (JSON.stringify(state.account.user) === JSON.stringify(user)) return
+      const account = { ...state.account, user }
+      await storage.save(account)
+      this.set({ status: 'signed-in', account })
+    })
   }
 
   async signIn(email: string, password: string) {
@@ -175,7 +200,8 @@ class AccountService {
       try {
         await this.adopt(await this.raw('POST', '/v1/auth/refresh', { refreshToken: state.account.refreshToken }) as TokenResponse)
       } catch (error) {
-        if (error instanceof ApiError && error.status === 401) await this.forget('Your session ended. Please sign in again.')
+        // (Not when the user already signed out or deleted the account meanwhile: that reason is the right one.)
+        if (error instanceof ApiError && error.status === 401 && this.state.status === 'signed-in') await this.forget('Your session ended. Please sign in again.')
         throw error
       }
     })().finally(() => { this.refreshing = null })
@@ -195,13 +221,14 @@ class AccountService {
 
   async updateProfile(change: Partial<Pick<AccountUser, 'displayName' | 'locale' | 'personalization'>>) {
     const { user } = await this.api<{ user: AccountUser }>('PATCH', '/v1/me', change)
-    const state = this.state
-    if (state.status === 'signed-in') {
-      const account = { ...state.account, user }
-      await storage.save(account)
-      this.set({ status: 'signed-in', account })
-    }
+    await this.storeUser(user)
     return user
+  }
+
+  /** Picks up profile changes made elsewhere (name, picture, role). Quietly does nothing when offline. */
+  async refreshProfile() {
+    const result = await this.api<{ user?: AccountUser } | null>('GET', '/v1/me')
+    if (result?.user) await this.storeUser(result.user)
   }
 
   async signOut() {
@@ -218,12 +245,15 @@ class AccountService {
     this.accessToken = null
     this.accessExpiresAt = 0
     await storage.clear().catch(() => {})
-    localStorage.removeItem(SYNC_PREFIX + (this.state.status === 'signed-in' ? this.state.account.user.id : ''))
+    // Nothing from this account may stay behind in the sync cache (the next person to sign in starts clean).
+    for (const key of Object.keys(localStorage)) if (key.startsWith(SYNC_PREFIX)) localStorage.removeItem(key)
     this.set({ status: 'signed-out', reason })
   }
 }
 
 export const SYNC_PREFIX = 'noor.sync.v1:'
+/** Id of the account whose list this PC's taskbar messages belong to (see use-reminder-sync). */
+export const SYNC_OWNER_KEY = 'noor.sync.owner'
 
 function randomUrlSafe(bytes: number): string {
   const data = crypto.getRandomValues(new Uint8Array(bytes))

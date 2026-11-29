@@ -128,9 +128,13 @@ test('desktop Tab order reaches every route and preference without a mouse', asy
     await page.keyboard.press('Enter')
     await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible()
   }
-  // Account is the last link; the page content follows it.
+  // Account is the last navigation link; the signed-in card and its menu button follow, then the page content.
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'Account', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: /^Signed in as Tester/ })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeFocused()
 
   await page.keyboard.press('Tab')
   await expect(page.getByRole('switch', { name: 'Launch Noor at Windows sign-in' })).toBeFocused()
@@ -177,8 +181,9 @@ test('mobile menu skips hidden links, traps focus, and restores focus on Escape'
   const closeButton = menu.getByRole('button', { name: 'Close navigation' })
   await expect(menu).toBeVisible()
   await expect(closeButton).toBeFocused()
+  // The trap wraps backwards to the last control, the account menu button.
   await page.keyboard.press('Shift+Tab')
-  await expect(menu.getByRole('link', { name: 'Account' })).toBeFocused()
+  await expect(menu.getByRole('button', { name: 'Account menu' })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(closeButton).toBeFocused()
   await page.keyboard.press('Tab')

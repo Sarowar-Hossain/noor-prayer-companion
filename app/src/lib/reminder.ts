@@ -1,6 +1,6 @@
 import type { ReminderCatalog, ReminderDiagnostics, ReminderStatus, ReminderVerse, ReminderView } from '@/services/native'
 import { fill, reminderText, type ReminderLanguage, type ReminderText } from '@/lib/reminder-i18n'
-import { prayerItemId, reminderItemLimits, type ReminderItem, type ReminderSchedule } from '@/types/settings'
+import { defaultTaskbarReminder, prayerItemId, reminderItemLimits, type ReminderItem, type ReminderSchedule, type TaskbarReminderSettings } from '@/types/settings'
 
 const bengaliDigits = '০১২৩৪৫৬৭৮৯'
 
@@ -64,6 +64,17 @@ export function missingVerses(catalog: ReminderCatalog, items: readonly Reminder
 
 export function newPrayerItem(): ReminderItem {
   return { id: prayerItemId, kind: 'prayer', text: '', label: '', enabled: true, favorite: false, screen: '' }
+}
+
+/**
+ * The taskbar reminder of a fresh install: every bundled verse, then the prayer countdown (the same list the
+ * native app starts with), default rotation options. Device-only choices (screen, pause, language) are kept.
+ * Used when a different account signs in on this PC, so nothing of the previous account is carried over.
+ */
+export function freshReminder(current: TaskbarReminderSettings, catalog: ReminderCatalog | null): TaskbarReminderSettings {
+  const verses: ReminderItem[] = (catalog?.verses ?? []).map(verse => ({ id: verse.id, kind: 'verse', text: '', label: '', enabled: true, favorite: false, screen: '' }))
+  const { intervalMinutes, shuffle, favoritesOnly, uiLanguage, schedule } = defaultTaskbarReminder
+  return { ...current, items: [...verses, newPrayerItem()], currentItemId: '', intervalMinutes, shuffle, favoritesOnly, uiLanguage, schedule }
 }
 
 /** Move the item at `from` so it ends up at index `to` (drag and drop). */

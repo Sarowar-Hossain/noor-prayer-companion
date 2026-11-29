@@ -6,8 +6,10 @@ import { PageHeader } from '@/components/PageHeader'
 import { Switch } from '@/components/ui/switch'
 import { useAudio } from '@/context/audioStore'
 import { useSettings } from '@/context/settingsStore'
+import { useAccount } from '@/hooks/use-account'
 import { useNow } from '@/hooks/use-now'
 import { usePrayerSchedule } from '@/hooks/use-prayer-schedule'
+import { firstName, hasBengali } from '@/lib/account-display'
 import { Temporal } from '@/services/prayer/temporal'
 import { findNextPrayer, formatCountdown, formatPrayerTime, formatServiceDate } from '@/services/prayer/prayerEngine'
 import { prayerMethodCatalog } from '@/services/prayer/methods'
@@ -15,8 +17,17 @@ import { prayerNames, type LocationProfile, type PrayerName } from '@/types/sett
 
 export function OverviewPage({ onSetup }: { onSetup: () => void }) {
   const { settings } = useSettings()
-  if (!settings.location) return <UnconfiguredOverview onSetup={onSetup} />
-  return <ConfiguredOverview location={settings.location} onSetup={onSetup} />
+  return <>
+    <Greeting />
+    {settings.location ? <ConfiguredOverview location={settings.location} onSetup={onSetup} /> : <UnconfiguredOverview onSetup={onSetup} />}
+  </>
+}
+
+function Greeting() {
+  const account = useAccount()
+  if (account.status !== 'signed-in') return null
+  const name = firstName(account.account.user)
+  return <p className="greeting">Assalamu alaikum, <strong dir="auto" lang={hasBengali(name) ? 'bn' : undefined}>{name}</strong></p>
 }
 
 function UnconfiguredOverview({ onSetup }: { onSetup: () => void }) {

@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { LogOut, RefreshCw, Trash2 } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
+import { UserAvatar } from '@/components/UserAvatar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { useAccount } from '@/hooks/use-account'
 import { syncNow, useSyncStatus } from '@/hooks/use-reminder-sync'
+import { hasBengali, shownName } from '@/lib/account-display'
 import { accountService, API_URL } from '@/services/account'
 
 type Session = { id: string; current: boolean; lastUsedAt: string; device: { platform: string; name: string; appVersion: string } | null }
@@ -23,8 +25,8 @@ export function AccountPage() {
   const [busy, setBusy] = useState(false)
 
   const load = () => {
-    accountService.api<{ sessions: Session[] }>('GET', '/v1/me/sessions').then(r => setSessions(r.sessions)).catch(e => setError(e instanceof Error ? e.message : String(e)))
-    accountService.api<{ providers: string[] }>('GET', '/v1/me').then(r => setProviders(r.providers)).catch(() => {})
+    accountService.api<{ sessions: Session[] }>('GET', '/v1/me/sessions').then(r => setSessions(r.sessions ?? [])).catch(e => setError(e instanceof Error ? e.message : String(e)))
+    accountService.api<{ providers: string[] }>('GET', '/v1/me').then(r => setProviders(r.providers ?? [])).catch(() => {})
   }
   useEffect(load, [])
 
@@ -42,7 +44,7 @@ export function AccountPage() {
     {error && <div className="recovery-notice" role="alert">{error}</div>}
 
     <section className="panel settings-panel" aria-label="Profile">
-      <div className="setting-row"><div><strong>{user.email}</strong><small>Signed in with {providers.length ? providers.map(p => p === 'google' ? 'Google' : 'email and password').join(' and ') : '…'} · member since {new Date(user.createdAt).toLocaleDateString()}</small></div></div>
+      <div className="setting-row"><div className="profile-identity"><UserAvatar user={user} size="lg" /><div><strong dir="auto" lang={hasBengali(shownName(user)) ? 'bn' : undefined}>{shownName(user)}</strong><small dir="ltr">{user.email}</small><small>Signed in with {providers.length ? providers.map(p => p === 'google' ? 'Google' : 'email and password').join(' and ') : '…'} · member since {new Date(user.createdAt).toLocaleDateString()}</small></div></div></div>
       <div className="setting-row"><div><strong>Name</strong><small>Shown only to you</small></div>
         <form className="account-inline" onSubmit={event => { event.preventDefault(); void run(() => accountService.updateProfile({ displayName: name.trim() })) }}>
           <Input aria-label="Name" value={name} maxLength={80} onChange={event => setName(event.target.value)} />
