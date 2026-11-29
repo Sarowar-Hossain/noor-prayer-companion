@@ -8,6 +8,8 @@ const schema = z.object({
   /** Google OAuth "Web application" client used by the browser sign-in flow (desktop app). Optional. */
   GOOGLE_WEB_CLIENT_ID: z.string().default(''),
   GOOGLE_WEB_CLIENT_SECRET: z.string().default(''),
+  /** Comma-separated: the only addresses that may use the admin panel. Empty = any editor/admin (development). */
+  ADMIN_EMAILS: z.string().default('').transform((value) => value.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)),
   /** Shown on the public privacy page. */
   CONTACT_EMAIL: z.string().default(''),
   PUBLIC_URL: z.string().url().default('http://127.0.0.1:8787'),

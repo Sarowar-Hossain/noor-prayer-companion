@@ -15,6 +15,11 @@ if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
   console.error('usage: npm run admin:create -- <email>');
   process.exit(2);
 }
+const allowlist = (process.env.ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+if (allowlist.length > 0 && !allowlist.includes(email)) {
+  console.error(`${email} is not in ADMIN_EMAILS; only ${allowlist.join(', ')} may use the admin panel.`);
+  process.exit(2);
+}
 const generated = !process.env.NOOR_ADMIN_PASSWORD;
 const password = process.env.NOOR_ADMIN_PASSWORD ?? randomBytes(15).toString('base64url');
 if (password.length < PASSWORD_MIN) { console.error(`Password must be at least ${PASSWORD_MIN} characters.`); process.exit(2); }

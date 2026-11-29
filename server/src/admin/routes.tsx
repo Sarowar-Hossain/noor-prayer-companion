@@ -13,14 +13,12 @@ import { clientIp } from '../context.js';
 import { authIdentities, CONTENT_TYPES, contentItems, contentItemTags, contentTranslations, sessions, sources, tags, users } from '../db/schema.js';
 import { dummyHash, verifyPassword } from '../auth/password.js';
 import { ApiError } from '../lib/errors.js';
-import { newId, randomToken, sha256 } from '../lib/ids.js';
+import { newId, randomToken } from '../lib/ids.js';
+import { googleAuthorizeUrl, signState } from '../routes/google-flow.js';
+import { ADMIN_COOKIE as COOKIE, ADMIN_OAUTH_COOKIE, adminHash, canUseAdminPanel, startAdminSession } from './session.js';
 import { ADMIN_LANGS, deleteItems, itemInput, saveItem } from './content.js';
 import { CsrfContext, CsrfField, Layout } from './layout.js';
 
-const COOKIE = 'noor_admin';
-const ADMIN_TTL_MS = 12 * 60 * 60 * 1000;
-/** Admin cookies are stored under a different hash than API refresh tokens, so one can never be used as the other. */
-const adminHash = (token: string) => sha256(`admin-panel:${token}`);
 
 type Flash = { kind: 'ok' | 'error'; text: string } | undefined;
 
@@ -54,7 +52,7 @@ const adminSession = createMiddleware<Env>(async (c, next) => {
   if (token) {
     const [row] = await db.select({ session: sessions, user: users }).from(sessions).innerJoin(users, eq(users.id, sessions.userId))
       .where(and(eq(sessions.refreshHash, adminHash(token)), isNull(sessions.revokedAt)));
-    if (row && row.session.expiresAt.getTime() > Date.now() && row.user.status === 'active' && !row.user.deletedAt && ['editor', 'admin'].includes(row.user.role)) {
+    if (row && row.session.expiresAt.getTime() > Date.now() && canUseAdminPanel(row.user, config)) {
       c.set('adminUser', { id: row.user.id, email: row.user.email, role: row.user.role });
       c.set('csrf', csrfFor(config.JWT_SECRET, row.session.id));
     }
@@ -82,19 +80,22 @@ const adminOnly = createMiddleware<Env>(async (c, next) => {
 });
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
+const googleReady = (c: Ctx) => Boolean(c.var.deps.config.GOOGLE_WEB_CLIENT_ID && c.var.deps.config.GOOGLE_WEB_CLIENT_SECRET);
 
 // ---------------------------------------------------------------- pages
 
-const LoginPage = ({ error, email }: { error?: string | undefined; email?: string | undefined }) => (
+const LoginPage = ({ error, email, google }: { error?: string | undefined; email?: string | undefined; google?: boolean }) => (
   <div class="card" style="max-width:380px;margin:60px auto">
     <h1>Noor admin</h1>
     {error && <div class="flash error">{error}</div>}
+    {google && <div class="actions" style="margin-top:0"><a class="btn" href="/admin/google" style="width:100%;text-align:center">Sign in with Google</a></div>}
+    {google && <p class="muted" style="text-align:center">or with the admin password</p>}
     <form method="post" action="/admin/login">
       <label for="email">Email</label><input id="email" name="email" type="email" required value={email ?? ''} autocomplete="username" />
       <label for="password">Password</label><input id="password" name="password" type="password" required autocomplete="current-password" />
       <div class="actions"><button type="submit">Sign in</button></div>
     </form>
-    <p class="muted">Only editor and admin accounts can sign in here.</p>
+    <p class="muted">Only the Noor administrator can sign in here.</p>
   </div>
 );
 
@@ -147,7 +148,15 @@ export const adminRoutes = new Hono<Env>()
   }))
   .use(adminSession)
 
-  .get('/login', (c) => (c.get('adminUser') ? c.redirect('/admin', 303) : page(c, 'Sign in', <LoginPage error={c.req.query('error')} />, undefined)))
+  .get('/login', (c) => (c.get('adminUser') ? c.redirect('/admin', 303) : page(c, 'Sign in', <LoginPage error={c.req.query('error')} google={googleReady(c)} />, undefined)))
+  // Google sign-in: the Google step and the callback live in routes/google-flow.ts.
+  .get('/google', (c) => {
+    const { config } = c.var.deps;
+    if (!googleReady(c)) return go(c, '/admin/login', { error: 'Google sign-in is not set up on this server.' });
+    const nonce = randomToken();
+    setCookie(c, ADMIN_OAUTH_COOKIE, nonce, { path: '/v1/auth/google', httpOnly: true, sameSite: 'Lax', secure: config.PUBLIC_URL.startsWith('https://'), maxAge: 600 });
+    return c.redirect(googleAuthorizeUrl(config, signState(config.JWT_SECRET, { a: nonce, e: Date.now() + 10 * 60 * 1000 })), 302);
+  })
   .post('/login', async (c) => {
     const body = await c.req.parseBody({ all: true });
     const email = str(body.email).trim().toLowerCase();
@@ -156,19 +165,16 @@ export const adminRoutes = new Hono<Env>()
     try {
       limiter.check(`admin-login:${clientIp(c)}`, 10, 15 * 60 * 1000);
     } catch (error) {
-      if (error instanceof ApiError) return page(c, 'Sign in', <LoginPage error={error.message} email={email} />, undefined, 400);
+      if (error instanceof ApiError) return page(c, 'Sign in', <LoginPage error={error.message} email={email} google={googleReady(c)} />, undefined, 400);
       throw error;
     }
     const [identity] = await db.select({ identity: authIdentities, user: users }).from(authIdentities).innerJoin(users, eq(users.id, authIdentities.userId))
       .where(and(eq(authIdentities.provider, 'password'), eq(authIdentities.subject, email)));
     const ok = identity?.identity.passwordHash ? await verifyPassword(identity.identity.passwordHash, password) : (await verifyPassword(await dummyHash(), password), false);
-    if (!identity || !ok || identity.user.status !== 'active' || identity.user.deletedAt || !['editor', 'admin'].includes(identity.user.role)) {
-      return page(c, 'Sign in', <LoginPage error="Email or password is incorrect, or this account cannot use the admin panel." email={email} />, undefined, 400);
+    if (!identity || !ok || !canUseAdminPanel(identity.user, config)) {
+      return page(c, 'Sign in', <LoginPage error="Email or password is incorrect, or this account cannot use the admin panel." email={email} google={googleReady(c)} />, undefined, 400);
     }
-    const token = randomToken();
-    const id = newId();
-    await db.insert(sessions).values({ id, userId: identity.user.id, familyId: id, refreshHash: adminHash(token), userAgent: 'noor-admin-panel', expiresAt: new Date(Date.now() + ADMIN_TTL_MS) });
-    setCookie(c, COOKIE, token, { path: '/admin', httpOnly: true, sameSite: 'Strict', secure: config.PUBLIC_URL.startsWith('https://'), maxAge: ADMIN_TTL_MS / 1000 });
+    await startAdminSession(c, identity.user.id);
     return c.redirect('/admin', 303);
   })
   .post('/logout', async (c) => {
@@ -362,7 +368,10 @@ export const adminRoutes = new Hono<Env>()
                 {u.id === me ? <span class="muted">{u.role} · {u.status} (you)</span> : (
                   <form method="post" action={`/admin/users/${u.id}`} style="display:flex;gap:8px;margin:0">
                     <CsrfField />
-                    <select name="role" style="width:auto">{['user', 'editor', 'admin'].map((r) => <option value={r} selected={u.role === r}>{r}</option>)}</select>
+                    {/* With an admin allowlist, roles grant nothing in the panel: only the account status can change. */}
+                    {c.var.deps.config.ADMIN_EMAILS.length === 0
+                      ? <select name="role" style="width:auto">{['user', 'editor', 'admin'].map((r) => <option value={r} selected={u.role === r}>{r}</option>)}</select>
+                      : <input type="hidden" name="role" value={u.role} />}
                     <select name="status" style="width:auto">{['active', 'disabled'].map((s) => <option value={s} selected={u.status === s}>{s}</option>)}</select>
                     <button class="secondary" type="submit">Save</button>
                   </form>
