@@ -12,6 +12,7 @@ import { libraryRoutes } from './routes/library.js';
 import { syncRoutes } from './routes/sync.js';
 import { eventRoutes } from './routes/events.js';
 import { adminRoutes } from './admin/routes.js';
+import { publicRoutes } from './routes/public.js';
 
 export const API_VERSION = 1;
 
@@ -37,5 +38,6 @@ export function createApp(deps: Deps) {
   app.route('/v1/sync', syncRoutes);
   app.route('/v1/events', eventRoutes);
   app.route('/admin', adminRoutes);
+  app.route('/', publicRoutes);
   return app;
 }

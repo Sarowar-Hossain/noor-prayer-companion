@@ -8,6 +8,8 @@ const schema = z.object({
   /** Google OAuth "Web application" client used by the browser sign-in flow (desktop app). Optional. */
   GOOGLE_WEB_CLIENT_ID: z.string().default(''),
   GOOGLE_WEB_CLIENT_SECRET: z.string().default(''),
+  /** Shown on the public privacy page. */
+  CONTACT_EMAIL: z.string().default(''),
   PUBLIC_URL: z.string().url().default('http://127.0.0.1:8787'),
   /** Only behind a reverse proxy that sets X-Forwarded-For: otherwise clients could fake their IP to dodge rate limits. */
   TRUST_PROXY: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),

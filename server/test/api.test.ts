@@ -18,6 +18,17 @@ describe('health', () => {
   });
 });
 
+describe('public pages', () => {
+  it('serves home, privacy policy and terms without signing in', async () => {
+    for (const path of ['/', '/privacy', '/terms']) {
+      const res = await t.call('GET', path);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain('text/html');
+    }
+    expect((await t.call('GET', '/privacy')).text).toContain('Limited Use');
+  });
+});
+
 describe('email + password', () => {
   it('registers, signs in and reads the profile', async () => {
     const email = uniqueEmail();
