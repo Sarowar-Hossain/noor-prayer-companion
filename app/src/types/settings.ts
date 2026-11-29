@@ -83,32 +83,61 @@ export interface NextPrayer extends PrayerTimeEntry {
 }
 
 export const taskbarReminderLanguages = ['bn', 'ar'] as const
-export const taskbarReminderIntervals = [0, 30, 60, 120] as const
+export const taskbarReminderIntervals = [0, 15, 30, 60, 120, 240, 1440] as const
+export const reminderUiLanguages = ['en', 'bn'] as const
 
 export const reminderItemLimits = { items: 100, text: 200, label: 60 } as const
+export const prayerItemId = 'prayer-next'
 
-/** A bundled verse (by catalog id) or the user's own message, shown exactly as typed. */
+/** A bundled verse (by catalog id), the live prayer countdown, or the user's own message, shown exactly as typed. */
 export const reminderItemSchema = z.object({
   id: z.string().min(1).max(32),
-  kind: z.enum(['verse', 'custom']),
+  kind: z.enum(['verse', 'custom', 'prayer']),
   text: z.string().max(reminderItemLimits.text),
   label: z.string().max(reminderItemLimits.label),
   enabled: z.boolean(),
+  favorite: z.boolean().default(false),
+  // Monitor id this message is limited to; empty = every screen.
+  screen: z.string().max(200).default(''),
 })
 
 export type ReminderItem = z.infer<typeof reminderItemSchema>
 
+/** Days and hours when the reminder may show. `days[0]` is Sunday; start after end means overnight. */
+export const reminderScheduleSchema = z.object({
+  enabled: z.boolean().default(false),
+  days: z.array(z.boolean()).length(7).default([true, true, true, true, true, true, true]),
+  startMinute: z.number().int().min(0).max(1439).default(8 * 60),
+  endMinute: z.number().int().min(0).max(1439).default(22 * 60),
+})
+
+export type ReminderSchedule = z.infer<typeof reminderScheduleSchema>
+
+export const defaultReminderSchedule: ReminderSchedule = {
+  enabled: false,
+  days: [true, true, true, true, true, true, true],
+  startMinute: 8 * 60,
+  endMinute: 22 * 60,
+}
+
 export const taskbarReminderSchema = z.object({
   shown: z.boolean(),
   language: z.enum(taskbarReminderLanguages),
-  intervalMinutes: z.union([z.literal(0), z.literal(30), z.literal(60), z.literal(120)]),
+  intervalMinutes: z.union([z.literal(0), z.literal(15), z.literal(30), z.literal(60), z.literal(120), z.literal(240), z.literal(1440)]),
   paused: z.boolean(),
   currentItemId: z.string().max(32),
   lastChangedAt: z.number().int().nonnegative(),
-  // "all" taskbars, the "primary" one, or one monitor's device name.
-  monitor: z.string().min(1).max(64).default('all'),
+  // "all" taskbars, the "primary" one, or one monitor's stable id.
+  monitor: z.string().min(1).max(200).default('all'),
   // The native app always sends the full ordered list; browser previews have none.
   items: z.array(reminderItemSchema).max(reminderItemLimits.items).default([]),
+  uiLanguage: z.enum(reminderUiLanguages).default('en'),
+  shuffle: z.boolean().default(false),
+  favoritesOnly: z.boolean().default(false),
+  // Native-owned: the UI reads it but never writes it.
+  snoozedUntil: z.number().int().nonnegative().default(0),
+  schedule: reminderScheduleSchema.default(defaultReminderSchedule),
+  tipDismissed: z.boolean().default(false),
 })
 
 export type TaskbarReminderSettings = z.infer<typeof taskbarReminderSchema>
@@ -122,6 +151,12 @@ export const defaultTaskbarReminder: TaskbarReminderSettings = {
   lastChangedAt: 0,
   monitor: 'all',
   items: [],
+  uiLanguage: 'en',
+  shuffle: false,
+  favoritesOnly: false,
+  snoozedUntil: 0,
+  schedule: defaultReminderSchedule,
+  tipDismissed: false,
 }
 
 export const appSettingsSchema = z.object({

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AudioLines, LayoutDashboard, MapPinned, Menu, Monitor, Settings2, WifiOff, X } from 'lucide-react'
+import { AudioLines, Bell, LayoutDashboard, MapPinned, Menu, Monitor, Settings2, WifiOff, X } from 'lucide-react'
 import { NavLink } from 'react-router'
 import { Brand } from '@/components/Brand'
+import { ReminderBanners } from '@/components/reminder/ReminderBanners'
 import { useSettings } from '@/context/settingsStore'
 import { useIsMobile } from '@/hooks/use-mobile'
 
@@ -10,6 +11,7 @@ const navigation = [
   { to: '/audio', label: 'Adhan & Audio', icon: AudioLines },
   { to: '/location', label: 'Location & Calculation', icon: MapPinned },
   { to: '/appearance', label: 'Appearance & Widget', icon: Monitor },
+  { to: '/reminder', label: 'Taskbar Reminder', icon: Bell },
   { to: '/settings', label: 'General Settings', icon: Settings2 },
 ]
 
@@ -74,7 +76,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     {menuVisible && <button className="nav-scrim" aria-label="Close navigation" tabIndex={-1} onClick={closeMenu} />}
     <div className="workspace" inert={menuVisible}>
       <header className="topbar"><div className="location-summary"><span>Prayer location{settings.location ? ` · ${settings.location.timeZone}` : ''}</span><strong>{settings.location?.label ?? 'Not configured'}</strong></div><div className="offline-status"><WifiOff aria-hidden="true" /><span>Offline calculation ready</span></div></header>
-      <main ref={mainRef} id="main-content" className="content" tabIndex={-1}>{children}</main>
+      <main ref={mainRef} id="main-content" className="content" tabIndex={-1}><ReminderBanners />{children}</main>
     </div>
   </div>
 }

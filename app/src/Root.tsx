@@ -7,5 +7,5 @@ import { ReminderDetailWindow } from '@/components/ReminderDetailWindow'
 
 export default function Root() {
   const { pathname } = useLocation()
-  return <SettingsProvider><AudioProvider>{pathname === '/widget' ? <WidgetWindow /> : pathname === '/reminder' ? <ReminderDetailWindow /> : <App />}</AudioProvider></SettingsProvider>
+  return <SettingsProvider><AudioProvider>{pathname === '/widget' ? <WidgetWindow /> : pathname === '/reminder-card' ? <ReminderDetailWindow /> : <App />}</AudioProvider></SettingsProvider>
 }

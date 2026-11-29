@@ -4,8 +4,10 @@ use serde::Serialize;
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct MonitorInfo {
-    /// Device name, e.g. `\\.\DISPLAY2`; this is what the setting stores.
+    /// Stable id (the display's device interface path); this is what the setting stores.
     pub id: String,
+    /// Windows device name, e.g. `\\.\DISPLAY2`; it can change when cables move.
+    pub device: String,
     pub label: String,
     pub primary: bool,
     pub width: i32,

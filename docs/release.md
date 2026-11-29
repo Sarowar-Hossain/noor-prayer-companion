@@ -187,3 +187,12 @@ Process, registry, file/hash, and data-preservation observations are saved under
 - Calculated times are offline astronomical results, not mosque-authoritative timetables. An accurate Windows clock and correct calculation settings are required.
 - Physical sleep/lock, output-device switching, and disconnected-monitor certification remain deferred. Widget movement, resizing, and restart persistence passed on the two connected physical monitors at 150% and 125% scaling; this is not a broader hardware/DPI matrix certification.
 - Phase 6 features are not part of this release.
+
+## Taskbar Reminder overhaul build (phase 7), 2026-11-29
+
+Built from `app/` with `CARGO_TARGET_DIR="$(pwd -W)\src-tauri\target-phase-7" CARGO_NET_OFFLINE=true bash ./build-native.sh --installer`.
+
+- Installer: `app/src-tauri/target-phase-7/release/bundle/nsis/Noor_0.1.0_x64-setup.exe`; **15,618,829 bytes**; SHA-256 `7368CC732AC3B05B48ED1D835B3A284FA4F5F9B2EF502893CA9DAFC25C37D968` (rebuilt after the smooth-scroll change); `NotSigned`.
+- Installed executable (`%LOCALAPPDATA%\Noor\noor.exe`): 25,853,952 bytes; SHA-256 `82EEFB4D86DF130598640B42C8EE286EF738F13321D599536EFEE1E878051E3F`.
+- Silent current-user install over the existing 0.1.0 exited 0, kept one uninstall entry, preserved settings (location, volume, sign-in launch, close-to-tray) and the prayer ledger (backed up outside the repository first), and the Run value `Noor` still points to the installed executable with `--noor-autostart`.
+- Behaviour, tests and what was not tested: `docs/phase-7.md`. The isolated "Noor Diagnostic" profile was used for the live Windows tests; the production app was stopped during them and started again after the install.

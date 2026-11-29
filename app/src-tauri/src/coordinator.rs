@@ -125,6 +125,16 @@ impl Coordinator {
 
     pub fn status(&self) -> AudioStatus { status_for(&self.lock(), now_ms()) }
 
+    /// The next prayer after `now_ms` in the current schedule, as (name, instant in ms).
+    pub fn next_prayer(&self, now_ms: i64) -> Option<(String, i64)> {
+        let inner = self.lock();
+        let snapshot = inner.schedule.as_ref()?;
+        snapshot.days.iter().flat_map(|day| day.times.iter())
+            .filter_map(|time| parse_instant_ms(&time.effective_instant).ok().map(|at| (time.prayer.clone(), at)))
+            .filter(|(_, at)| *at > now_ms)
+            .min_by_key(|(_, at)| *at)
+    }
+
     pub fn replace_schedule(&self, snapshot: PrayerScheduleSnapshot) -> Result<(), String> {
         let mut inner = self.lock();
         snapshot.validate(&inner.settings)?;

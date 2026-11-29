@@ -91,6 +91,7 @@ test('375 px layout and mobile navigation cover every route without overflow', a
     ['Adhan & Audio', 'Adhan & Audio'],
     ['Location & Calculation', 'Location & Calculation'],
     ['Appearance & Widget', 'Appearance & Widget'],
+    ['Taskbar Reminder', 'Taskbar Reminder'],
     ['General Settings', 'General Settings'],
   ] as const
 
@@ -117,7 +118,7 @@ test('desktop Tab order reaches every route and preference without a mouse', asy
 
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
-  const routes = ['Overview', 'Adhan & Audio', 'Location & Calculation', 'Appearance & Widget', 'General Settings'] as const
+  const routes = ['Overview', 'Adhan & Audio', 'Location & Calculation', 'Appearance & Widget', 'Taskbar Reminder', 'General Settings'] as const
   for (const [index, label] of routes.entries()) {
     await page.keyboard.press('Tab')
     const link = page.getByRole('link', { name: label, exact: true })
@@ -196,7 +197,7 @@ test('mobile menu skips hidden links, traps focus, and restores focus on Escape'
 })
 
 test('125%, 150%, and 200% emulated DPI keep every route usable', async ({ browser }, testInfo) => {
-  const routes = ['Overview', 'Adhan & Audio', 'Location & Calculation', 'Appearance & Widget', 'General Settings'] as const
+  const routes = ['Overview', 'Adhan & Audio', 'Location & Calculation', 'Appearance & Widget', 'Taskbar Reminder', 'General Settings'] as const
   for (const scale of [1.25, 1.5, 2]) {
     const context = await browser.newContext({
       baseURL: 'http://127.0.0.1:4173',

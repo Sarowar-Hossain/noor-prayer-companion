@@ -9,6 +9,8 @@ export default defineConfig({
   plugins: [inspectAttr(), react()],
   server: {
     port: 3000,
+    // The native build output holds tens of thousands of files; watching them slows every cold start.
+    watch: { ignored: ['**/src-tauri/**', '**/test-results/**', '**/dist/**'] },
   },
   optimizeDeps: {
     include: ['adhan'],

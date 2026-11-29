@@ -31,6 +31,8 @@ pub struct Verse {
     pub surah: u32,
     pub ayah: u32,
     pub surah_name_bn: String,
+    #[serde(default)]
+    pub surah_name_en: String,
     pub arabic_full: String,
     /// Present only when the taskbar shows part of the ayah.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -67,6 +69,13 @@ impl Verse {
     }
     pub fn is_excerpt(&self) -> bool {
         self.arabic_excerpt.is_some()
+    }
+
+    /// "Surah Ash-Sharh · 94:5" (plus "· part of the ayah" for excerpts).
+    pub fn reference_en(&self) -> String {
+        let name = if self.surah_name_en.is_empty() { self.surah.to_string() } else { self.surah_name_en.clone() };
+        let base = format!("Surah {} · {}:{}", name, self.surah, self.ayah);
+        if self.is_excerpt() { format!("{base} · part of the ayah") } else { base }
     }
 
     pub fn reference_bn(&self) -> String {

@@ -1,3 +1,4 @@
+pub mod applog;
 pub mod coordinator;
 pub mod scheduler;
 pub mod settings;

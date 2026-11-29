@@ -32,10 +32,44 @@ pub struct TaskbarReminderSettings {
     pub monitor: String,
     /// The user's ordered list: bundled verses and their own messages.
     pub items: Vec<ReminderItem>,
+    /// Language of the reminder's own menus, card and settings: "en" or "bn".
+    pub ui_language: String,
+    /// Pick the next message at random instead of following the list order.
+    pub shuffle: bool,
+    /// Rotate only through starred messages (when at least one is starred).
+    pub favorites_only: bool,
+    /// Unix seconds until which the reminder is hidden; 0 = not snoozed. Controller-owned.
+    pub snoozed_until: u64,
+    /// Only show the reminder on chosen days and hours.
+    pub schedule: ReminderSchedule,
+    /// The first-run tip on the dashboard was dismissed.
+    pub tip_dismissed: bool,
 }
+
+/// Days and hours when the reminder may show. `days[0]` is Sunday.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ReminderSchedule {
+    pub enabled: bool,
+    pub days: Vec<bool>,
+    /// Minutes after local midnight (0..1439). A start after the end means overnight.
+    pub start_minute: u32,
+    pub end_minute: u32,
+}
+
+impl Default for ReminderSchedule {
+    fn default() -> Self {
+        Self { enabled: false, days: vec![true; 7], start_minute: 8 * 60, end_minute: 22 * 60 }
+    }
+}
+
+pub const REMINDER_INTERVALS: [u32; 7] = [0, 15, 30, 60, 120, 240, 1440];
 
 pub const ITEM_VERSE: &str = "verse";
 pub const ITEM_CUSTOM: &str = "custom";
+/// Live "next prayer in …" countdown, computed from the prayer schedule.
+pub const ITEM_PRAYER: &str = "prayer";
+pub const PRAYER_ITEM_ID: &str = "prayer-next";
 pub const MAX_ITEMS: usize = 100;
 pub const MAX_CUSTOM_CHARS: usize = 200;
 pub const MAX_LABEL_CHARS: usize = 60;
@@ -50,18 +84,25 @@ pub struct ReminderItem {
     pub text: String,
     pub label: String,
     pub enabled: bool,
+    pub favorite: bool,
+    /// Show only on this monitor (its stable id); empty = every screen.
+    pub screen: String,
 }
 
 impl Default for ReminderItem {
     fn default() -> Self {
-        Self { id: String::new(), kind: ITEM_VERSE.into(), text: String::new(), label: String::new(), enabled: true }
+        Self { id: String::new(), kind: ITEM_VERSE.into(), text: String::new(), label: String::new(), enabled: true, favorite: false, screen: String::new() }
     }
 }
 
 impl ReminderItem {
     pub fn verse(id: &str) -> Self { Self { id: id.into(), ..Self::default() } }
+    pub fn prayer() -> Self { Self { id: PRAYER_ITEM_ID.into(), kind: ITEM_PRAYER.into(), ..Self::default() } }
+    /// The bundled verses in catalog order, then the next-prayer countdown.
     pub fn default_list() -> Vec<ReminderItem> {
-        crate::taskbar::catalog::Catalog::bundled().verses.iter().map(|verse| Self::verse(&verse.id)).collect()
+        let mut list: Vec<ReminderItem> = crate::taskbar::catalog::Catalog::bundled().verses.iter().map(|verse| Self::verse(&verse.id)).collect();
+        list.push(Self::prayer());
+        list
     }
 }
 
@@ -157,7 +198,7 @@ impl Default for AppSettings {
 }
 impl Default for TaskbarReminderSettings {
     fn default() -> Self {
-        Self { shown: true, language: "bn".into(), interval_minutes: 60, paused: false, current_item_id: String::new(), last_changed_at: 0, monitor: "all".into(), items: ReminderItem::default_list() }
+        Self { shown: true, language: "bn".into(), interval_minutes: 60, paused: false, current_item_id: String::new(), last_changed_at: 0, monitor: "all".into(), items: ReminderItem::default_list(), ui_language: "en".into(), shuffle: false, favorites_only: false, snoozed_until: 0, schedule: ReminderSchedule::default(), tip_dismissed: false }
     }
 }
 impl Default for PrayerSettings {
@@ -207,9 +248,11 @@ impl AppSettings {
         if !(0.5..=1.0).contains(&self.widget.opacity) || !self.widget.opacity.is_finite() { return Err("Invalid widget opacity".into()) }
         let reminder = &self.taskbar_reminder;
         if !["bn", "ar"].contains(&reminder.language.as_str()) { return Err("Invalid reminder language".into()) }
-        if ![0, 30, 60, 120].contains(&reminder.interval_minutes) { return Err("Invalid reminder interval".into()) }
+        if !REMINDER_INTERVALS.contains(&reminder.interval_minutes) { return Err("Invalid reminder interval".into()) }
+        if !["en", "bn"].contains(&reminder.ui_language.as_str()) { return Err("Invalid reminder interface language".into()) }
+        if reminder.schedule.days.len() != 7 || reminder.schedule.start_minute > 1439 || reminder.schedule.end_minute > 1439 { return Err("Invalid reminder schedule".into()) }
         if reminder.current_item_id.len() > 32 { return Err("Invalid reminder item".into()) }
-        if reminder.monitor.is_empty() || reminder.monitor.chars().count() > 64 || reminder.monitor.chars().any(char::is_control) { return Err("Invalid reminder monitor".into()) }
+        if reminder.monitor.is_empty() || reminder.monitor.chars().count() > 200 || reminder.monitor.chars().any(char::is_control) { return Err("Invalid reminder monitor".into()) }
         reminder.validate_items()?;
         if let Some(location) = &self.location {
             if location.id.trim().is_empty() || location.label.trim().is_empty() || location.time_zone.trim().is_empty() || location.updated_at.trim().is_empty() {
@@ -243,8 +286,10 @@ impl TaskbarReminderSettings {
         let mut seen = std::collections::HashSet::new();
         for item in &self.items {
             if item.id.is_empty() || item.id.len() > 32 || !seen.insert(item.id.as_str()) { return Err("Invalid or duplicate reminder item id".into()) }
+            if item.screen.chars().count() > 200 || item.screen.chars().any(char::is_control) { return Err("Invalid reminder screen".into()) }
             match item.kind.as_str() {
                 ITEM_VERSE => {}
+                ITEM_PRAYER => { if item.id != PRAYER_ITEM_ID { return Err("Invalid prayer countdown item".into()) } }
                 ITEM_CUSTOM => {
                     let length = item.text.chars().count();
                     if item.text.trim().is_empty() || length > MAX_CUSTOM_CHARS { return Err("Custom messages need 1 to 200 characters".into()) }
@@ -368,7 +413,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("settings.json");
         let mut settings = AppSettings::default();
-        settings.taskbar_reminder = TaskbarReminderSettings { shown: false, language: "ar".into(), interval_minutes: 120, paused: true, current_item_id: "94-5".into(), last_changed_at: 1_700_000_000, monitor: "\\\\.\\DISPLAY2".into(), items: vec![ReminderItem::verse("94-5"), ReminderItem { id: "c-1".into(), kind: ITEM_CUSTOM.into(), text: "ধৈর্য ধরো".into(), label: "আমার নোট".into(), enabled: true }] };
+        settings.taskbar_reminder = TaskbarReminderSettings { shown: false, language: "ar".into(), interval_minutes: 120, paused: true, current_item_id: "94-5".into(), last_changed_at: 1_700_000_000, monitor: "\\\\.\\DISPLAY2".into(), ui_language: "bn".into(), shuffle: true, favorites_only: true, snoozed_until: 1_700_000_500, tip_dismissed: true, schedule: ReminderSchedule { enabled: true, days: vec![true, false, true, false, true, false, true], start_minute: 600, end_minute: 300 }, items: vec![ReminderItem::verse("94-5"), ReminderItem { id: "c-1".into(), kind: ITEM_CUSTOM.into(), text: "ধৈর্য ধরো".into(), label: "আমার নোট".into(), enabled: true, favorite: true, screen: "DISPLAY#X".into() }, ReminderItem::prayer()] };
         save_to(&path, &settings).unwrap();
         assert_eq!(load_from(&path).unwrap().settings, settings);
         settings.taskbar_reminder.interval_minutes = 45;
@@ -402,14 +447,14 @@ mod tests {
         settings.validate().unwrap();
         settings.taskbar_reminder.monitor = String::new();
         assert!(settings.validate().is_err());
-        settings.taskbar_reminder.monitor = "x".repeat(65);
+        settings.taskbar_reminder.monitor = "x".repeat(201);
         assert!(settings.validate().is_err());
     }
 
     #[test]
     fn custom_messages_are_validated() {
         let mut settings = AppSettings::default();
-        let custom = |text: &str, label: &str| ReminderItem { id: "c-1".into(), kind: ITEM_CUSTOM.into(), text: text.into(), label: label.into(), enabled: true };
+        let custom = |text: &str, label: &str| ReminderItem { id: "c-1".into(), kind: ITEM_CUSTOM.into(), text: text.into(), label: label.into(), enabled: true, ..ReminderItem::default() };
         settings.taskbar_reminder.items = vec![custom("Stay focused", "")];
         settings.validate().unwrap();
         settings.taskbar_reminder.items = vec![custom("   ", "")];
@@ -452,5 +497,45 @@ mod tests {
         settings.widget.opacity = 0.96;
         settings.prayer.offsets.fajr = 121;
         assert!(save_to(&path, &settings).is_err());
+    }
+
+    #[test]
+    fn new_reminder_options_are_validated_and_default_sensibly() {
+        let mut settings = AppSettings::default();
+        let reminder = &settings.taskbar_reminder;
+        assert_eq!(reminder.ui_language, "en");
+        assert!(!reminder.shuffle && !reminder.favorites_only && reminder.snoozed_until == 0 && !reminder.schedule.enabled);
+        assert_eq!(reminder.items.last().map(|item| item.kind.as_str()), Some(ITEM_PRAYER), "the countdown ships in the default list");
+        settings.validate().unwrap();
+        for minutes in [0, 15, 30, 60, 120, 240, 1440] { settings.taskbar_reminder.interval_minutes = minutes; settings.validate().unwrap(); }
+        settings.taskbar_reminder.interval_minutes = 45;
+        assert!(settings.validate().is_err());
+        settings.taskbar_reminder.interval_minutes = 60;
+        settings.taskbar_reminder.ui_language = "fr".into();
+        assert!(settings.validate().is_err());
+        settings.taskbar_reminder.ui_language = "bn".into();
+        settings.taskbar_reminder.schedule.days = vec![true; 6];
+        assert!(settings.validate().is_err(), "a schedule needs seven days");
+        settings.taskbar_reminder.schedule.days = vec![true; 7];
+        settings.taskbar_reminder.schedule.end_minute = 1440;
+        assert!(settings.validate().is_err());
+        settings.taskbar_reminder.schedule.end_minute = 1439;
+        settings.taskbar_reminder.items.push(ReminderItem { id: "other".into(), kind: ITEM_PRAYER.into(), ..ReminderItem::default() });
+        assert!(settings.validate().is_err(), "the prayer countdown has a fixed id (and only one exists)");
+    }
+
+    #[test]
+    fn a_file_from_before_these_options_loads_with_defaults() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let mut legacy = serde_json::to_value(AppSettings::default()).unwrap();
+        let reminder = legacy["taskbarReminder"].as_object_mut().unwrap();
+        for key in ["uiLanguage", "shuffle", "favoritesOnly", "snoozedUntil", "schedule", "tipDismissed"] { reminder.remove(key); }
+        reminder.insert("items".into(), serde_json::json!([{ "id": "94-5", "kind": "verse", "text": "", "label": "", "enabled": true }]));
+        std::fs::write(&path, serde_json::to_string(&legacy).unwrap()).unwrap();
+        let loaded = load_from(&path).unwrap().settings.taskbar_reminder;
+        assert_eq!(loaded.ui_language, "en");
+        assert_eq!(loaded.schedule, ReminderSchedule::default());
+        assert!(!loaded.items[0].favorite && loaded.items[0].screen.is_empty());
     }
 }

@@ -519,3 +519,72 @@ html.reminder-route-root, body.reminder-route-body { background: #fbfdfd; min-wi
 .reminder-custom { margin: 14px 0 10px; text-align: center; color: #1f4f48; font-size: 22px; font-weight: 600; line-height: 1.6; overflow-wrap: anywhere; user-select: text; font-family: "Segoe UI Variable", "Segoe UI", "Nirmala UI", "Traditional Arabic", sans-serif; }
 
 .reminder-preview.is-solo .reminder-preview-text { font-size: 22px; }
+
+/* ---- Taskbar reminder: page layout, tabs and panels ---- */
+.reminder-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 16px 0 14px; padding: 4px; border-radius: 12px; background: var(--deep); border: 1px solid var(--subtle-border); }
+.reminder-tabs button { flex: 1 1 auto; border: 0; border-radius: 9px; padding: 8px 14px; background: transparent; color: var(--secondary-text); font-size: 14px; font-weight: 600; }
+.reminder-tabs button[aria-selected="true"] { background: var(--selected); color: var(--primary-text); }
+.reminder-tabs button:focus-visible, [role="tabpanel"]:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.reminder-panel { display: grid; gap: 4px; }
+.reminder-quick-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.reminder-subheading { margin: 18px 0 4px; font-size: 16px; }
+.reminder-guidance { margin: 12px 0; padding: 14px 16px; border: 1px solid oklch(0.65 0.10 80); border-radius: 12px; }
+.reminder-guidance h3 { margin: 0 0 6px; font-size: 15px; }
+.reminder-guidance h4 { margin: 10px 0 4px; font-size: 13px; color: var(--secondary-text); text-transform: uppercase; letter-spacing: .04em; }
+.reminder-guidance p { margin: 0; font-size: 14px; line-height: 1.6; }
+.reminder-schedule { display: grid; gap: 10px; padding: 12px 14px; margin: 6px 0; border: 1px solid var(--subtle-border); border-radius: 12px; background: var(--deep); }
+.reminder-days { flex-wrap: wrap; }
+.reminder-times { display: flex; flex-wrap: wrap; gap: 16px; }
+.reminder-times label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.reminder-times input { border: 1px solid var(--subtle-border); border-radius: 9px; background: var(--base); color: var(--primary-text); padding: 7px 10px; font-size: 14px; }
+.reminder-screen-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.reminder-screen-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--subtle-border); border-radius: 10px; background: var(--deep); }
+.reminder-screen-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.reminder-diag-facts { display: grid; gap: 4px; margin: 10px 0; font-size: 13px; }
+.reminder-diag-facts div { display: flex; gap: 10px; }
+.reminder-diag-facts dt { min-width: 120px; color: var(--secondary-text); }
+.reminder-diag-facts dd { margin: 0; }
+.reminder-diag-path { overflow-wrap: anywhere; }
+.reminder-diag-scroll { overflow-x: auto; }
+.reminder-diag-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.reminder-diag-table th, .reminder-diag-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--subtle-border); }
+
+/* ---- Taskbar reminder: scrolling preview line ---- */
+.marquee-line { display: block; min-width: 0; overflow: hidden; white-space: nowrap; }
+.marquee-inner { display: inline-block; will-change: transform; }
+.marquee-line:not(.is-scrolling) .marquee-inner { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.reminder-preview { max-width: 560px; }
+.reminder-preview-copy { flex: 0 1 520px; }
+.reminder-preview.is-empty { color: var(--secondary-text); background: var(--deep); font-size: 14px; }
+.reminder-preview.is-paused .reminder-preview-copy { opacity: .78; }
+
+/* ---- Taskbar reminder: list drag and drop, stars ---- */
+.reminder-item { grid-template-columns: 24px 24px minmax(0, 1fr) auto; position: relative; }
+.reminder-handle { border: 0; background: transparent; color: var(--secondary-text); font-size: 18px; line-height: 1; cursor: grab; padding: 4px 2px; }
+.reminder-handle:active { cursor: grabbing; }
+.reminder-item.is-drop-before::before, .reminder-item.is-drop-after::after { content: ''; position: absolute; left: 8px; right: 8px; height: 3px; border-radius: 2px; background: var(--gold); }
+.reminder-item.is-drop-before::before { top: -6px; }
+.reminder-item.is-drop-after::after { bottom: -6px; }
+.reminder-item-actions .reminder-star { padding: 4px 6px; line-height: 0; }
+.reminder-star svg { width: 16px; height: 16px; }
+.reminder-star.is-on { color: var(--gold); border-color: var(--gold); }
+@media (max-width: 900px) { .reminder-item { grid-template-columns: 24px 24px minmax(0, 1fr); } .reminder-screen-list li { grid-template-columns: 1fr; } }
+
+/* ---- Taskbar reminder: dashboard banners ---- */
+.reminder-banners { display: grid; gap: 10px; margin-bottom: 20px; }
+.reminder-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 16px; border: 1px solid var(--subtle-border); border-radius: 12px; background: var(--deep); }
+.reminder-banner.is-warning { border-color: oklch(0.65 0.10 80); }
+.reminder-banner p { margin: 2px 0 0; font-size: 13px; line-height: 1.55; color: var(--secondary-text); max-width: 70ch; }
+.reminder-banner-actions { display: flex; gap: 8px; }
+
+/* ---- Taskbar reminder: detail card additions ---- */
+.reminder-card { position: relative; }
+.reminder-card-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.reminder-actions { flex-wrap: wrap; }
+.reminder-actions button { padding: 8px 10px; font-size: 13px; }
+.reminder-actions button[aria-pressed="true"] { color: #8a6a12; background: #fbf3d9; border-color: #ecd98c; }
+.reminder-menu { position: absolute; right: 16px; bottom: 58px; display: grid; min-width: 190px; padding: 6px; border: 1px solid #d8e7e2; border-radius: 12px; background: #fff; box-shadow: 0 8px 24px rgba(20, 50, 45, .18); z-index: 5; }
+.reminder-menu button { text-align: left; padding: 9px 12px; border: 0; border-radius: 8px; background: transparent; color: #263a47; font-size: 13px; }
+.reminder-menu button:hover, .reminder-menu button:focus-visible { background: #eff7f3; outline: none; }
+.reminder-explain { margin-top: 6px; padding: 8px 2px 8px; }
+.reminder-arabic { font-size: 28px; line-height: 1.7; margin: 6px 0; }

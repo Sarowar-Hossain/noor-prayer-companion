@@ -25,6 +25,10 @@ pub struct Probe {
     pub start_left: Option<i32>,
     /// Right edge of the Widgets button when it sits at the far left.
     pub widgets_right: Option<i32>,
+    /// Right edge of the right-most Start/Search/Task View/app button.
+    pub last_icon_right: Option<i32>,
+    /// Left edge of the system tray (clock, volume, notification icons).
+    pub tray_left: Option<i32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,10 +44,24 @@ pub enum Hidden {
     NotMeasurable,
     /// Icons are left-aligned or the free area is too small.
     NoRoom,
+    /// Hidden for a while by the user ("hide for 1 hour / today").
+    Snoozed,
+    /// Outside the days and hours the user chose.
+    OutsideSchedule,
+}
+
+/// Which free area of the taskbar the reminder sits in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// Left of the (centred) icons.
+    Left,
+    /// Between the last icon and the system tray; used when icons are left-aligned.
+    Right,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Slot {
+    pub side: Side,
     pub x: i32,
     pub y: i32,
     pub max_width: i32,
@@ -56,8 +74,10 @@ pub const MONITOR_PRIMARY: &str = "primary";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskbarRef {
-    /// Monitor device name, e.g. `\\.\DISPLAY2`.
+    /// Stable monitor id (the display's device interface path).
     pub id: String,
+    /// Windows device name, e.g. `\\.\DISPLAY2`; older settings stored this.
+    pub device: String,
     pub primary: bool,
 }
 
@@ -70,7 +90,7 @@ pub fn select_taskbars<'a>(choice: &str, taskbars: &'a [TaskbarRef]) -> Vec<&'a 
         MONITOR_ALL => taskbars.iter().collect(),
         MONITOR_PRIMARY => primary(),
         named => {
-            let matching: Vec<_> = taskbars.iter().filter(|t| t.id == named).collect();
+            let matching: Vec<_> = taskbars.iter().filter(|t| t.id == named || t.device == named).collect();
             if matching.is_empty() { primary() } else { matching }
         }
     }
@@ -78,6 +98,7 @@ pub fn select_taskbars<'a>(choice: &str, taskbars: &'a [TaskbarRef]) -> Vec<&'a 
 
 const LEFT_MARGIN_DIP: i32 = 18;
 const AFTER_WIDGETS_DIP: i32 = 12;
+const AFTER_ICONS_DIP: i32 = 14;
 const RIGHT_GAP_DIP: i32 = 16;
 pub const MIN_WIDTH_DIP: i32 = 180;
 const MAX_WIDTH_DIP: i32 = 520;
@@ -93,16 +114,29 @@ pub fn plan(turned_on: bool, probe: Option<&Probe>) -> Result<Slot, Hidden> {
     if probe.auto_hide { return Err(Hidden::AutoHide) }
     if bar.height() > bar.width() { return Err(Hidden::VerticalTaskbar) }
     let start_left = probe.start_left.ok_or(Hidden::NotMeasurable)?;
-    if start_left <= bar.left || start_left >= bar.right { return Err(Hidden::NotMeasurable) }
+    // Left-aligned icons put the Start button exactly at the left edge.
+    if start_left < bar.left || start_left >= bar.right { return Err(Hidden::NotMeasurable) }
 
+    let min_room = px(MIN_WIDTH_DIP, probe.dpi);
     let x = match probe.widgets_right {
         Some(right) if right > bar.left && right < start_left => right + px(AFTER_WIDGETS_DIP, probe.dpi),
         _ => bar.left + px(LEFT_MARGIN_DIP, probe.dpi),
     };
     let limit = start_left - px(RIGHT_GAP_DIP, probe.dpi);
     let room = limit - x;
-    if room < px(MIN_WIDTH_DIP, probe.dpi) { return Err(Hidden::NoRoom) }
-    Ok(Slot { x, y: bar.top, max_width: room.min(px(MAX_WIDTH_DIP, probe.dpi)), height: bar.height(), dpi: probe.dpi })
+    if room >= min_room {
+        return Ok(Slot { side: Side::Left, x, y: bar.top, max_width: room.min(px(MAX_WIDTH_DIP, probe.dpi)), height: bar.height(), dpi: probe.dpi });
+    }
+    // Icons are left-aligned (or crowd the left side): use the gap between the
+    // last icon and the system tray instead, if both edges were measured.
+    if let (Some(icons_right), Some(tray_left)) = (probe.last_icon_right, probe.tray_left) {
+        let x = icons_right + px(AFTER_ICONS_DIP, probe.dpi);
+        let room = tray_left - px(RIGHT_GAP_DIP, probe.dpi) - x;
+        if icons_right > bar.left && tray_left < bar.right && room >= min_room {
+            return Ok(Slot { side: Side::Right, x, y: bar.top, max_width: room.min(px(MAX_WIDTH_DIP, probe.dpi)), height: bar.height(), dpi: probe.dpi });
+        }
+    }
+    Err(Hidden::NoRoom)
 }
 
 /// Choose the light-on-dark palette from the measured taskbar luminance (0..1)
@@ -132,14 +166,14 @@ mod tests {
         Probe {
             taskbar: Rect { left: 0, top: 1528, right: 2560, bottom: 1600 },
             dpi: 144, auto_hide: false, fullscreen_app: false,
-            start_left: Some(1015), widgets_right: None,
+            start_left: Some(1015), widgets_right: None, last_icon_right: None, tray_left: None,
         }
     }
 
     #[test]
     fn centred_icons_leave_the_left_side_free() {
         let slot = plan(true, Some(&probe())).unwrap();
-        assert_eq!(slot, Slot { x: 27, y: 1528, max_width: 780, height: 72, dpi: 144 });
+        assert_eq!(slot, Slot { side: Side::Left, x: 27, y: 1528, max_width: 780, height: 72, dpi: 144 });
     }
 
     #[test]
@@ -159,12 +193,62 @@ mod tests {
     }
 
     #[test]
-    fn left_aligned_icons_hide_the_reminder() {
+    fn left_aligned_icons_without_a_measured_right_gap_hide_the_reminder() {
         let mut p = probe();
         p.start_left = Some(12);
         assert_eq!(plan(true, Some(&p)), Err(Hidden::NoRoom));
         p.start_left = Some(60);
         assert_eq!(plan(true, Some(&p)), Err(Hidden::NoRoom));
+    }
+
+    #[test]
+    fn left_aligned_icons_use_the_gap_before_the_system_tray() {
+        let mut p = probe();
+        p.start_left = Some(12);
+        p.last_icon_right = Some(700);
+        p.tray_left = Some(2089);
+        let slot = plan(true, Some(&p)).unwrap();
+        assert_eq!(slot.side, Side::Right);
+        assert_eq!(slot.x, 700 + 21);
+        assert!(slot.x + slot.max_width <= 2089 - 24);
+        assert_eq!(slot.max_width, 780, "capped at the maximum width");
+    }
+
+    #[test]
+    fn a_start_button_at_the_very_left_edge_is_left_aligned_not_unmeasurable() {
+        let mut p = probe();
+        p.start_left = Some(0);
+        p.last_icon_right = Some(677);
+        p.tray_left = Some(2137);
+        assert_eq!(plan(true, Some(&p)).unwrap().side, Side::Right);
+        p.start_left = Some(-5);
+        assert_eq!(plan(true, Some(&p)), Err(Hidden::NotMeasurable));
+    }
+
+    #[test]
+    fn the_right_gap_must_be_big_enough_too() {
+        let mut p = probe();
+        p.start_left = Some(12);
+        p.last_icon_right = Some(1900);
+        p.tray_left = Some(2089);
+        assert_eq!(plan(true, Some(&p)), Err(Hidden::NoRoom));
+    }
+
+    #[test]
+    fn centred_icons_still_prefer_the_left_side() {
+        let mut p = probe();
+        p.last_icon_right = Some(1611);
+        p.tray_left = Some(2089);
+        assert_eq!(plan(true, Some(&p)).unwrap().side, Side::Left);
+    }
+
+    #[test]
+    fn crowded_left_falls_back_to_the_right_gap() {
+        let mut p = probe();
+        p.start_left = Some(27 + 270 + 20);
+        p.last_icon_right = Some(1000);
+        p.tray_left = Some(2089);
+        assert_eq!(plan(true, Some(&p)).unwrap().side, Side::Right);
     }
 
     #[test]
@@ -217,7 +301,10 @@ mod tests {
     }
 
     fn two_taskbars() -> Vec<TaskbarRef> {
-        vec![TaskbarRef { id: "\\\\.\\DISPLAY1".into(), primary: true }, TaskbarRef { id: "\\\\.\\DISPLAY2".into(), primary: false }]
+        vec![
+            TaskbarRef { id: "DISPLAY#AAA#1".into(), device: "\\\\.\\DISPLAY1".into(), primary: true },
+            TaskbarRef { id: "DISPLAY#BBB#2".into(), device: "\\\\.\\DISPLAY2".into(), primary: false },
+        ]
     }
 
     #[test]
@@ -225,15 +312,16 @@ mod tests {
         let bars = two_taskbars();
         let ids = |choice: &str| select_taskbars(choice, &bars).iter().map(|t| t.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids("all").len(), 2);
-        assert_eq!(ids("primary"), ["\\\\.\\DISPLAY1"]);
-        assert_eq!(ids("\\\\.\\DISPLAY2"), ["\\\\.\\DISPLAY2"]);
+        assert_eq!(ids("primary"), ["DISPLAY#AAA#1"]);
+        assert_eq!(ids("DISPLAY#BBB#2"), ["DISPLAY#BBB#2"]);
+        assert_eq!(ids("\\\\.\\DISPLAY2"), ["DISPLAY#BBB#2"], "older settings stored the device name");
     }
 
     #[test]
     fn an_unplugged_chosen_monitor_falls_back_to_the_primary_taskbar() {
         let bars = two_taskbars();
         let only_primary = &bars[..1];
-        let chosen = select_taskbars("\\\\.\\DISPLAY2", only_primary);
+        let chosen = select_taskbars("DISPLAY#BBB#2", only_primary);
         assert_eq!(chosen.len(), 1);
         assert!(chosen[0].primary);
         assert!(select_taskbars("all", &[]).is_empty());

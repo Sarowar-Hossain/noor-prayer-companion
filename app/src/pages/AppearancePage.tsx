@@ -4,12 +4,14 @@ import { PageHeader } from '@/components/PageHeader'
 import { WidgetSurface } from '@/components/WidgetSurface'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { TaskbarReminderSettings } from '@/components/TaskbarReminderSettings'
+import { Link } from 'react-router'
 import { useSettings } from '@/context/settingsStore'
+import { useReminderText } from '@/hooks/use-reminder-text'
 import { isNativeApp, resetNativeWidgetPosition } from '@/services/native'
 
 export function AppearancePage() {
   const { settings, updateSettings } = useSettings()
+  const { t } = useReminderText()
   const [positionStatus, setPositionStatus] = useState<string | null>(null)
   const resetPosition = async () => {
     try {
@@ -34,7 +36,7 @@ export function AppearancePage() {
         {positionStatus && <p className="form-note" role="status">{positionStatus}</p>}
       </section>
     </div>
-    <TaskbarReminderSettings />
+    <p className="inline-notice">{t.pointerToReminder} <Link className="reminder-inline-link" to="/reminder">{t.pointerLink}</Link></p>
     <p className="inline-notice">Appearance changes save immediately and synchronize with the native widget. Location and calculation changes still use their explicit Apply action.</p>
   </>
 }

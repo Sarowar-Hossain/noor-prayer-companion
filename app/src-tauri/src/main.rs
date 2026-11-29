@@ -12,12 +12,15 @@ use noor::{
     settings::{self, AppSettings, SettingsLoad, TaskbarReminderSettings},
     taskbar::{
         catalog::Catalog,
-        controller::{ClickInfo, Hooks, ReminderController, ReminderStatus},
+        controller::{ClickInfo, Hooks, ItemChange, ReminderController, ReminderStatus},
+        i18n,
         monitors::MonitorInfo,
-        playlist::{self, ReminderView},
+        playlist::{self, Live, NextPrayer, ReminderView},
     },
     widget_window::{self, WindowBounds, WorkArea},
 };
+use noor::applog;
+use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri_plugin_autostart::ManagerExt;
@@ -153,13 +156,20 @@ fn save_settings(
 ) -> Result<(), String> {
     let mut settings: AppSettings = serde_json::from_value(json).map_err(|e| e.to_string())?;
     settings.validate()?;
+    let reminder_only: bool;
     {
         let _guard = writer.lock().map_err(|_| "Settings writer is unavailable")?;
         let path = settings_path(&app)?;
-        // The reminder controller owns the verse position; a stale dashboard copy must not rewind it.
-        let on_disk = settings::load_from(&path)?.settings.taskbar_reminder;
+        // The reminder controller owns its position, snooze, pause and on/off state; a stale
+        // dashboard copy must never rewind them (those change through reminder commands).
+        let previous = settings::load_from(&path)?.settings;
+        let on_disk = previous.taskbar_reminder.clone();
         settings.taskbar_reminder.current_item_id = on_disk.current_item_id;
         settings.taskbar_reminder.last_changed_at = on_disk.last_changed_at;
+        settings.taskbar_reminder.snoozed_until = on_disk.snoozed_until;
+        settings.taskbar_reminder.paused = on_disk.paused;
+        settings.taskbar_reminder.shown = on_disk.shown;
+        reminder_only = AppSettings { taskbar_reminder: settings.taskbar_reminder.clone(), ..previous } == settings;
         settings::save_to(&path, &settings)?;
     }
     if let Some(controller) = app.try_state::<Arc<ReminderController>>() {
@@ -172,6 +182,12 @@ fn save_settings(
         coordinator.update_settings(settings.clone())?;
         broadcast_settings(&app, &settings);
         return Err(format!("Windows sign-in registration could not be changed: {error}"));
+    }
+    refresh_reminder_tray(&app, &settings.taskbar_reminder);
+    if reminder_only {
+        // Only reminder choices changed: the prayer scheduler has nothing to recompute.
+        let _ = app.emit("noor:settings-changed", &settings);
+        return Ok(());
     }
     let update_result = coordinator.update_settings(settings.clone());
     broadcast_settings(&app, &settings);
@@ -211,6 +227,8 @@ fn set_widget_visibility(app: &tauri::AppHandle, shown: bool) -> Result<(), Stri
 
 const DETAIL_LABEL: &str = "reminder-detail";
 static DETAIL_SHOWN_AT: AtomicU64 = AtomicU64::new(0);
+/// Id of the monitor whose reminder opened the card.
+static DETAIL_MONITOR: Mutex<String> = Mutex::new(String::new());
 
 fn now_millis() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -230,18 +248,76 @@ fn persist_reminder(app: &tauri::AppHandle, reminder: TaskbarReminderSettings) {
         target.last_changed_at = reminder.last_changed_at;
         target.paused = reminder.paused;
         target.shown = reminder.shown;
+        target.snoozed_until = reminder.snoozed_until;
         settings::save_to(&path, &settings)?;
         Ok(settings)
     })();
     match saved {
-        Ok(settings) => { let _ = app.emit("noor:settings-changed", &settings); }
-        Err(error) => eprintln!("Noor reminder settings were not saved: {error}"),
+        Ok(settings) => {
+            refresh_reminder_tray(app, &settings.taskbar_reminder);
+            let _ = app.emit("noor:settings-changed", &settings);
+        }
+        Err(error) => applog!("Noor reminder settings were not saved: {error}"),
+    }
+}
+
+/// Keep the tray menu's reminder entry (label language and Hide/Show) in step with the settings.
+fn refresh_reminder_tray(app: &tauri::AppHandle, reminder: &TaskbarReminderSettings) {
+    if let Some(item) = app.try_state::<ReminderTrayItems>() {
+        let _ = item.toggle.set_text(i18n::tray_toggle_label(&reminder.ui_language, reminder.shown));
+        let _ = item.next.set_text(i18n::menu_labels(&reminder.ui_language).next);
+        let _ = item.details.set_text(if i18n::is_bn(&reminder.ui_language) { "রিমাইন্ডারের বিস্তারিত" } else { "Show reminder details" });
+    }
+}
+
+struct ReminderTrayItems {
+    toggle: MenuItem<tauri::Wry>,
+    next: MenuItem<tauri::Wry>,
+    details: MenuItem<tauri::Wry>,
+}
+
+fn next_prayer_for(app: &tauri::AppHandle) -> Option<NextPrayer> {
+    let coordinator = app.try_state::<Arc<Coordinator>>()?;
+    coordinator.next_prayer(now_millis() as i64).map(|(name, at_ms)| NextPrayer { name, at_ms })
+}
+
+fn live_context(app: &tauri::AppHandle) -> Live {
+    Live { prayer: next_prayer_for(app), now_ms: now_millis() as i64 }
+}
+
+/// Apply a change the overlay's menu or card asked for to the saved list.
+fn apply_item_change(app: &tauri::AppHandle, change: ItemChange) {
+    let saved = (|| -> Result<AppSettings, String> {
+        let writer = app.state::<Mutex<()>>();
+        let _guard = writer.lock().map_err(|_| "Settings writer is unavailable")?;
+        let path = settings_path(app)?;
+        let mut settings = settings::load_from(&path)?.settings;
+        let reminder = &mut settings.taskbar_reminder;
+        match change {
+            ItemChange::Disable(id) => { if let Some(item) = reminder.items.iter_mut().find(|item| item.id == id) { item.enabled = false; } }
+            ItemChange::ToggleFavorite(id) => { if let Some(item) = reminder.items.iter_mut().find(|item| item.id == id) { item.favorite = !item.favorite; } }
+            ItemChange::SetInterval(minutes) => {
+                if !settings::REMINDER_INTERVALS.contains(&minutes) { return Err("Unsupported interval".into()) }
+                reminder.interval_minutes = minutes;
+                reminder.last_changed_at = now_millis() / 1000;
+            }
+        }
+        settings::save_to(&path, &settings)?;
+        Ok(settings)
+    })();
+    match saved {
+        Ok(settings) => {
+            if let Some(controller) = app.try_state::<Arc<ReminderController>>() { controller.apply_settings(settings.taskbar_reminder.clone()); }
+            let _ = app.emit("noor:settings-changed", &settings);
+        }
+        Err(error) => applog!("Noor reminder change was not saved: {error}"),
     }
 }
 
 fn set_reminder_shown(app: &tauri::AppHandle, shown: bool) -> Result<(), String> {
     let mut reminder = settings::load_from(&settings_path(app)?)?.settings.taskbar_reminder;
     reminder.shown = shown;
+    if shown { reminder.snoozed_until = 0; }
     persist_reminder(app, reminder.clone());
     if let Some(controller) = app.try_state::<Arc<ReminderController>>() { controller.apply_settings(reminder); }
     Ok(())
@@ -259,6 +335,7 @@ fn toggle_detail(app: &tauri::AppHandle, click: ClickInfo) {
         return;
     }
     // The card opens on the monitor whose taskbar was clicked.
+    if let Ok(mut monitor) = DETAIL_MONITOR.lock() { *monitor = click.monitor.clone(); }
     let (center_x, center_y) = ((click.left + click.right) / 2, (click.top + click.bottom) / 2);
     let monitors = window.available_monitors().unwrap_or_default();
     let clicked = monitors.into_iter().find(|monitor| {
@@ -283,6 +360,28 @@ fn toggle_detail(app: &tauri::AppHandle, click: ClickInfo) {
     DETAIL_SHOWN_AT.store(now_millis(), Ordering::Relaxed);
     let _ = window.show();
     let _ = window.set_focus();
+    let _ = app.emit("noor:reminder-detail-opened", ());
+}
+
+/// Open the card from the tray menu (a keyboard-reachable way in), above the main taskbar.
+fn open_detail_from_tray(app: &tauri::AppHandle) {
+    let Some(controller) = app.try_state::<Arc<ReminderController>>() else { return };
+    let diagnostics = controller.diagnostics();
+    let Some(monitor) = diagnostics.monitors.iter().find(|m| m.primary).or_else(|| diagnostics.monitors.first()) else { return };
+    let bar = &monitor.taskbar;
+    let anchor = ClickInfo { left: bar.left + 24, top: bar.top, right: bar.left + 224, bottom: bar.bottom, monitor: monitor.id.clone() };
+    if let Some(window) = app.get_webview_window(DETAIL_LABEL) {
+        if window.is_visible().unwrap_or(false) { let _ = window.hide(); }
+    }
+    toggle_detail(app, anchor);
+}
+
+fn detail_monitor() -> Option<String> {
+    DETAIL_MONITOR.lock().ok().map(|monitor| monitor.clone()).filter(|monitor| !monitor.is_empty())
+}
+
+fn detail_visible(app: &tauri::AppHandle) -> bool {
+    app.get_webview_window(DETAIL_LABEL).and_then(|window| window.is_visible().ok()).unwrap_or(false)
 }
 
 #[tauri::command]
@@ -291,11 +390,22 @@ fn get_taskbar_catalog() -> Catalog {
 }
 
 /// What the taskbar is (or would be) showing, resolved natively so the card and
-/// the settings preview never disagree with the overlay.
+/// the settings preview never disagree with the overlay. `monitor` picks a screen
+/// (default: the main one).
 #[tauri::command]
-fn get_reminder_view(app: tauri::AppHandle) -> Result<Option<ReminderView>, String> {
+fn get_reminder_view(app: tauri::AppHandle, monitor: Option<String>) -> Result<Option<ReminderView>, String> {
     let reminder = settings::load_from(&settings_path(&app)?)?.settings.taskbar_reminder;
-    Ok(playlist::view(&reminder, Catalog::bundled()))
+    let live = live_context(&app);
+    Ok(match app.try_state::<Arc<ReminderController>>() {
+        Some(controller) => controller.view(&reminder, &live, monitor.as_deref()),
+        None => playlist::view(&reminder, Catalog::bundled(), &live, None, &reminder.current_item_id, ""),
+    })
+}
+
+/// What the screen that was clicked is showing.
+#[tauri::command]
+fn get_detail_view(app: tauri::AppHandle) -> Result<Option<ReminderView>, String> {
+    get_reminder_view(app, detail_monitor())
 }
 
 #[tauri::command]
@@ -317,15 +427,57 @@ fn get_reminder_status(controller: tauri::State<'_, Arc<ReminderController>>) ->
     controller.status()
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiagnosticsReport {
+    windows_build: String,
+    app_version: String,
+    log_path: String,
+    updated_at: u64,
+    monitors: Vec<noor::taskbar::controller::MonitorDiagnostics>,
+}
+
+#[tauri::command]
+fn get_reminder_diagnostics(app: tauri::AppHandle, controller: tauri::State<'_, Arc<ReminderController>>) -> DiagnosticsReport {
+    let diagnostics = controller.diagnostics();
+    DiagnosticsReport {
+        windows_build: diagnostics.windows_build,
+        app_version: app.package_info().version.to_string(),
+        log_path: applog::path().map(|path| path.display().to_string()).unwrap_or_default(),
+        updated_at: diagnostics.updated_at,
+        monitors: diagnostics.monitors,
+    }
+}
+
 #[tauri::command]
 fn reminder_action(app: tauri::AppHandle, controller: tauri::State<'_, Arc<ReminderController>>, action: String) -> Result<(), String> {
+    // From the open card an action applies to the screen that was clicked; from the
+    // settings page (card closed) it applies to the main screen.
+    let target = if detail_visible(&app) { detail_monitor() } else { None };
     match action.as_str() {
-        "next" => controller.next_verse(),
+        "next" => controller.next_verse(target),
         "togglePause" => controller.toggle_pause(),
         "closeDetail" => hide_detail(&app),
+        "resume" => controller.resume(),
+        "snoozeHour" => { controller.snooze_hour(); hide_detail(&app); }
+        "snoozeToday" => { controller.snooze_today(); hide_detail(&app); }
+        "disableCurrent" => { controller.disable_current(target); hide_detail(&app); }
+        "toggleFavorite" => controller.toggle_favorite(target),
+        "hide" => set_reminder_shown(&app, false)?,
+        "show" => set_reminder_shown(&app, true)?,
         _ => return Err("Unsupported reminder action".into()),
     }
     Ok(())
+}
+
+#[tauri::command]
+fn open_taskbar_settings() -> Result<(), String> { open_with_shell("ms-settings:taskbar") }
+
+#[tauri::command]
+fn open_reminder_log() -> Result<(), String> {
+    let path = applog::path().ok_or("There is no log file yet")?;
+    let folder = path.parent().ok_or("The log folder is unavailable")?;
+    open_with_shell(&folder.display().to_string())
 }
 
 /// Opens the full-ayah page for a catalog verse in the default browser. The
@@ -351,7 +503,8 @@ fn open_with_shell(url: &str) -> Result<(), String> {
     use windows::core::{w, PCWSTR};
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    if !url.starts_with("https://") { return Err("Only https links can be opened".into()) }
+    let is_folder = std::path::Path::new(url).is_dir();
+    if !(url.starts_with("https://") || url == "ms-settings:taskbar" || is_folder) { return Err("Only https links, Windows taskbar settings and Noor's folders can be opened".into()) }
     let wide: Vec<u16> = url.encode_utf16().chain([0]).collect();
     let result = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), None, None, SW_SHOWNORMAL) };
     if result.0 as isize > 32 { Ok(()) } else { Err("The browser could not be opened".into()) }
@@ -375,7 +528,7 @@ fn show_dashboard(app: &tauri::AppHandle) {
 #[tauri::command]
 fn open_dashboard(app: tauri::AppHandle, route: Option<String>) -> Result<(), String> {
     let route = route.unwrap_or_else(|| "/".into());
-    if !["/", "/location", "/appearance", "/audio", "/settings"].contains(&route.as_str()) {
+    if !["/", "/location", "/appearance", "/reminder", "/audio", "/settings"].contains(&route.as_str()) {
         return Err("Unsupported dashboard destination".into());
     }
     let window = app.get_webview_window("main").ok_or("Dashboard window is unavailable")?;
@@ -403,17 +556,22 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings, open_dashboard, reset_widget_position,
             get_audio_status, replace_prayer_schedule, preview_audio, stop_audio, clear_diagnostic_history,
-            get_taskbar_catalog, get_reminder_view, reminder_show, get_reminder_monitors, get_reminder_status, reminder_action, open_verse_source, open_arabic_source,
+            get_taskbar_catalog, get_reminder_view, get_detail_view, reminder_show, get_reminder_monitors, get_reminder_status, get_reminder_diagnostics,
+            reminder_action, open_verse_source, open_arabic_source, open_taskbar_settings, open_reminder_log,
         ])
         .setup(|app| {
             let settings = settings::load_from(&settings_path(&app.handle())?)?.settings;
             let open = MenuItem::with_id(app, "open", "Open Dashboard", true, None::<&str>)?;
             let toggle = MenuItem::with_id(app, "toggle-widget", if settings.widget.shown { "Hide Widget" } else { "Show Widget" }, true, None::<&str>)?;
-            let reminder_item = MenuItem::with_id(app, "toggle-reminder", if settings.taskbar_reminder.shown { "Hide Taskbar Reminder" } else { "Show Taskbar Reminder" }, true, None::<&str>)?;
+            if let Ok(dir) = app.path().app_log_dir().or_else(|_| app.path().app_data_dir().map(|dir| dir.join("logs"))) { applog::init(dir); }
+            let reminder_item = MenuItem::with_id(app, "toggle-reminder", i18n::tray_toggle_label(&settings.taskbar_reminder.ui_language, settings.taskbar_reminder.shown), true, None::<&str>)?;
+            let next_item = MenuItem::with_id(app, "reminder-next", i18n::menu_labels(&settings.taskbar_reminder.ui_language).next, true, None::<&str>)?;
+            let details_item = MenuItem::with_id(app, "reminder-details", if i18n::is_bn(&settings.taskbar_reminder.ui_language) { "রিমাইন্ডারের বিস্তারিত" } else { "Show reminder details" }, true, None::<&str>)?;
+            app.manage(ReminderTrayItems { toggle: reminder_item.clone(), next: next_item.clone(), details: details_item.clone() });
             let mute = MenuItem::with_id(app, "toggle-mute", if settings.audio.master_enabled { "Mute Adhan" } else { "Unmute Adhan" }, true, None::<&str>)?;
             let stop = MenuItem::with_id(app, "stop-audio", "Stop Audio", false, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Noor", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &toggle, &reminder_item, &mute, &stop, &quit])?;
+            let menu = Menu::with_items(app, &[&open, &toggle, &reminder_item, &next_item, &details_item, &mute, &stop, &quit])?;
             TrayIconBuilder::with_id("noor-tray")
                 .icon(app.default_window_icon().expect("Noor window icon").clone())
                 .menu(&menu)
@@ -427,11 +585,13 @@ fn main() {
                         let _ = set_widget_visibility(app, next);
                     }
                     "toggle-reminder" => {
-                        let next = settings::load_from(&settings_path(app).unwrap_or_default())
-                            .map(|loaded| !loaded.settings.taskbar_reminder.shown)
-                            .unwrap_or(false);
-                        let _ = set_reminder_shown(app, next);
+                        // If the settings cannot be read, do nothing rather than guess.
+                        if let Ok(loaded) = settings::load_from(&settings_path(app).unwrap_or_default()) {
+                            let _ = set_reminder_shown(app, !loaded.settings.taskbar_reminder.shown);
+                        }
                     }
+                    "reminder-next" => { if let Some(controller) = app.try_state::<Arc<ReminderController>>() { controller.next_verse(None); } }
+                    "reminder-details" => open_detail_from_tray(app),
                     "toggle-mute" => {
                         let enabled = settings::load_from(&settings_path(app).unwrap_or_default())
                             .map(|loaded| loaded.settings.audio.master_enabled)
@@ -476,14 +636,18 @@ fn main() {
                 let persist_app = app.handle().clone();
                 let detail_app = app.handle().clone();
                 let settings_app = app.handle().clone();
+                let change_app = app.handle().clone();
+                let prayer_app = app.handle().clone();
                 let hooks = Hooks {
                     persist: Arc::new(move |reminder| persist_reminder(&persist_app, reminder)),
                     open_detail: Arc::new(move |click| toggle_detail(&detail_app, click)),
-                    open_settings: Arc::new(move || { let _ = open_dashboard(settings_app.clone(), Some("/appearance".into())); }),
+                    open_settings: Arc::new(move || { let _ = open_dashboard(settings_app.clone(), Some("/reminder".into())); }),
+                    item_change: Arc::new(move |change| apply_item_change(&change_app, change)),
+                    next_prayer: Arc::new(move || next_prayer_for(&prayer_app)),
                 };
                 match ReminderController::start(settings.taskbar_reminder.clone(), hooks) {
                     Ok(controller) => { app.manage(controller); }
-                    Err(error) => eprintln!("Noor taskbar reminder did not start: {error}"),
+                    Err(error) => applog!("Noor taskbar reminder did not start: {error}"),
                 }
             }
             Ok(())

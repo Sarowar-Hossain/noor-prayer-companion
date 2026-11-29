@@ -4,6 +4,8 @@ export default defineConfig({
   testDir: './tests',
   testMatch: '**/*.spec.ts',
   outputDir: './test-results',
+  // The first test also pays for Vite's cold start.
+  timeout: 60_000,
   fullyParallel: false,
   workers: 1,
   reporter: 'list',

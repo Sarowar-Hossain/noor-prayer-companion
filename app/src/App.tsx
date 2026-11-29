@@ -7,6 +7,7 @@ import { OverviewPage } from '@/pages/OverviewPage'
 import { AudioPage } from '@/pages/AudioPage'
 import { LocationPage } from '@/pages/LocationPage'
 import { AppearancePage } from '@/pages/AppearancePage'
+import { ReminderPage } from '@/pages/ReminderPage'
 import { GeneralPage } from '@/pages/GeneralPage'
 
 export default function App() {
@@ -49,6 +50,7 @@ export default function App() {
         <Route path="/audio" element={<AudioPage />} />
         <Route path="/location" element={<LocationPage />} />
         <Route path="/appearance" element={<AppearancePage />} />
+        <Route path="/reminder" element={<ReminderPage />} />
         <Route path="/settings" element={<GeneralPage onSetup={openSetup} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
