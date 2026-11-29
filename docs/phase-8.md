@@ -59,18 +59,19 @@ Two real bugs were found by the tests and fixed: the refresh-token theft respons
 - Environment variables (values only in Coolify): `DATABASE_URL` (internal URL copied from noor-db), `JWT_SECRET` (48 random bytes, generated on the PC and pasted via clipboard, never written down), `PUBLIC_URL=https://noor-api.saeedglobalservices.com`, `TRUST_PROXY=true`, `HOST=0.0.0.0`, `PORT=8787`, empty `GOOGLE_*`.
 - Domains: `https://noor-api.saeedglobalservices.com` (HTTP→HTTPS redirect) and a temporary test address `http://uwyxw58ibg5a1xipsy3gcn56.104.223.119.209.sslip.io`, where `/health` answered `{"ok":true,"api":1}` and `/admin` redirected to sign-in.
 
-### Owner's steps to finish
+### Finished on 2026-11-29
 
-1. **DNS**: add an `A` record `noor-api` → `104.223.119.209` for `saeedglobalservices.com` (the same address as `admin.saeedglobalservices.com`). Traefik then gets the HTTPS certificate by itself.
-2. **Admin account**: Coolify → Noor → the application → Terminal, run `node dist/cli/create-admin.js you@example.com` (prints a generated password once; `NOOR_ADMIN_PASSWORD=... node dist/cli/create-admin.js ...` sets your own).
-3. When `https://noor-api.saeedglobalservices.com/health` works, remove the sslip.io domain in Coolify (Domains).
-4. Install the phase-8 desktop installer (`app/src-tauri/target-phase-8/release/bundle/nsis/`) only after step 1, because the dashboard needs the server for the first sign-in.
-5. Optional: Coolify → noor-db → Backups (S3 or local schedule); GitHub webhook or "auto deploy" for pushes (today a deploy is manual: Coolify → Deploy).
-6. Google sign-in: create an OAuth client (type Web application, redirect `https://noor-api.saeedglobalservices.com/v1/auth/google/callback`), put id/secret into `GOOGLE_WEB_CLIENT_ID` / `GOOGLE_WEB_CLIENT_SECRET` in Coolify, redeploy.
+- DNS `noor-api` → `104.223.119.209` (added by the owner); Traefik issued a Let's Encrypt certificate after a redeploy; the sslip.io test domain was removed.
+- Google Cloud project **Noor Prayer Compani…** (`perfect-precept-516213-c9`, separate from SupplyTrack): Google Auth Platform with app name "Noor Prayer Companion", external audience, home `https://noor-api.saeedglobalservices.com/`, privacy `/privacy`, terms `/terms`, authorized domain `saeedglobalservices.com`; **published to production** (only openid/email/profile scopes, so no Google review). The owner ticked the Google API Services User Data Policy agreement.
+- OAuth client "Noor server (desktop sign-in)", type Web application, redirect `https://noor-api.saeedglobalservices.com/v1/auth/google/callback`. Id and secret went into Coolify (`GOOGLE_WEB_CLIENT_ID`, `GOOGLE_WEB_CLIENT_SECRET`) through the clipboard; the secret was never written down. `/v1/auth/google/start` now redirects to Google with this client.
+- Public pages `/`, `/privacy`, `/terms` added to the server (required by Google); `CONTACT_EMAIL` is set in Coolify.
+- Admin account created in the Coolify terminal for the owner's Google address; the generated password is in `server/.dev/prod-admin.txt` (gitignored) until the owner moves it to a password manager.
+- Phase-8 desktop app installed on the owner's PC (silent install exit 0, settings, prayer history and autostart kept, backup in the session scratchpad); it opens on the sign-in screen until the owner signs in.
+
+Remaining optional: Coolify database backups, automatic deploy on push (today: Coolify → Redeploy).
 
 ## Not done yet
 
-- DNS record, admin account and Google client (owner's steps above).
 - No email sending yet, so no email verification or password reset.
 - AI tables (embeddings with pgvector, recommendations) are designed, not created.
-- The installed app on this PC is still the phase-7 build.
+- A real Google sign-in from the desktop app has not been clicked through by Claude (that needs the owner's own consent on Google's screen); every server step up to Google's page was checked.
