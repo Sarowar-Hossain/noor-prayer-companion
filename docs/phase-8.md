@@ -51,10 +51,26 @@ Two real bugs were found by the tests and fixed: the refresh-token theft respons
 | Playwright | 43 pass (6 new: sign-in errors, register field errors, session ended, account page, library add + push); all older specs run signed in against a fake server |
 | Real app (diagnostic build) + local server | registered from the app; 7 existing Bengali messages uploaded with new UUIDs, list and settings on the server; account file encrypted (no readable token); a change made from a simulated phone (favourite + new message) appeared in the app; a library quote added from the Library tab showed its Bengali translation on the taskbar with "— Noor test"; server stopped → app reloads signed in and shows "Offline"; sign out removes the file and revokes the server session; Google button explains that Google is not set up |
 
+## Deployment (VPS, Coolify v4.7)
+
+- Coolify project **Noor**, environment `production`, on the owner's VPS (`104.223.119.209`, Traefik).
+- Database **noor-db**: image `pgvector/pgvector:pg17`, user and database `noor`, generated password, **private** (no public port).
+- Application: public GitHub repo `Sarowar-Hossain/noor-prayer-companion`, branch `main`, build pack Dockerfile `server/Dockerfile`, base directory `/`, port 8787. First deploy: commit `798edbd`, image built, container healthy (Dockerfile healthcheck), migrations and seed ran on start.
+- Environment variables (values only in Coolify): `DATABASE_URL` (internal URL copied from noor-db), `JWT_SECRET` (48 random bytes, generated on the PC and pasted via clipboard, never written down), `PUBLIC_URL=https://noor-api.saeedglobalservices.com`, `TRUST_PROXY=true`, `HOST=0.0.0.0`, `PORT=8787`, empty `GOOGLE_*`.
+- Domains: `https://noor-api.saeedglobalservices.com` (HTTP→HTTPS redirect) and a temporary test address `http://uwyxw58ibg5a1xipsy3gcn56.104.223.119.209.sslip.io`, where `/health` answered `{"ok":true,"api":1}` and `/admin` redirected to sign-in.
+
+### Owner's steps to finish
+
+1. **DNS**: add an `A` record `noor-api` → `104.223.119.209` for `saeedglobalservices.com` (the same address as `admin.saeedglobalservices.com`). Traefik then gets the HTTPS certificate by itself.
+2. **Admin account**: Coolify → Noor → the application → Terminal, run `node dist/cli/create-admin.js you@example.com` (prints a generated password once; `NOOR_ADMIN_PASSWORD=... node dist/cli/create-admin.js ...` sets your own).
+3. When `https://noor-api.saeedglobalservices.com/health` works, remove the sslip.io domain in Coolify (Domains).
+4. Install the phase-8 desktop installer (`app/src-tauri/target-phase-8/release/bundle/nsis/`) only after step 1, because the dashboard needs the server for the first sign-in.
+5. Optional: Coolify → noor-db → Backups (S3 or local schedule); GitHub webhook or "auto deploy" for pushes (today a deploy is manual: Coolify → Deploy).
+6. Google sign-in: create an OAuth client (type Web application, redirect `https://noor-api.saeedglobalservices.com/v1/auth/google/callback`), put id/secret into `GOOGLE_WEB_CLIENT_ID` / `GOOGLE_WEB_CLIENT_SECRET` in Coolify, redeploy.
+
 ## Not done yet
 
-- Deployment to the VPS (Coolify) and the DNS record for `noor-api.saeedglobalservices.com`.
-- Google sign-in needs a Google Cloud OAuth client from the owner, and Google is blocked in mainland China without a VPN.
+- DNS record, admin account and Google client (owner's steps above).
 - No email sending yet, so no email verification or password reset.
 - AI tables (embeddings with pgvector, recommendations) are designed, not created.
-- The installed app on this PC is still the phase-7 build; installing a sign-in build before the server is live would lock the dashboard.
+- The installed app on this PC is still the phase-7 build.

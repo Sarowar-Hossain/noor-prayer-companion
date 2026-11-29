@@ -196,3 +196,10 @@ Built from `app/` with `CARGO_TARGET_DIR="$(pwd -W)\src-tauri\target-phase-7" CA
 - Installed executable (`%LOCALAPPDATA%\Noor\noor.exe`): 25,853,952 bytes; SHA-256 `82EEFB4D86DF130598640B42C8EE286EF738F13321D599536EFEE1E878051E3F`.
 - Silent current-user install over the existing 0.1.0 exited 0, kept one uninstall entry, preserved settings (location, volume, sign-in launch, close-to-tray) and the prayer ledger (backed up outside the repository first), and the Run value `Noor` still points to the installed executable with `--noor-autostart`.
 - Behaviour, tests and what was not tested: `docs/phase-7.md`. The isolated "Noor Diagnostic" profile was used for the live Windows tests; the production app was stopped during them and started again after the install.
+
+## Account and sync build (phase 8), 2026-11-29
+
+Built from `app/` with `CARGO_TARGET_DIR="$(pwd -W)\src-tauri\target-phase-8" CARGO_NET_OFFLINE=true bash ./build-native.sh --installer`; the bundle talks to `https://noor-api.saeedglobalservices.com`.
+
+- Installer: `app/src-tauri/target-phase-8/release/bundle/nsis/Noor_0.1.0_x64-setup.exe`; **15,665,063 bytes**; SHA-256 `42AFE10672D25B6D5E7C3467848995371DF5429411DF89F00BACF0C5E636FFA4`; `NotSigned`.
+- **Not installed.** The dashboard requires a first sign-in, so install it only after the DNS record for `noor-api.saeedglobalservices.com` exists (`docs/phase-8.md`, "Owner's steps"). Settings, prayer history and autostart are kept by an in-place install as before; existing custom messages are uploaded to the account on the first sync.
