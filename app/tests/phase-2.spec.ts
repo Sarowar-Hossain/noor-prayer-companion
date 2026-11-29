@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { expect, test, type Page, type TestInfo } from './fixtures/test'
 import { defaultSettings, type AppSettings, type LocationProfile } from '../src/types/settings'
 
 const wuhan: LocationProfile = {

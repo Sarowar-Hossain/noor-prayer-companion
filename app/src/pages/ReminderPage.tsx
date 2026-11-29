@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { PageHeader } from '@/components/PageHeader'
 import { HelpPanel } from '@/components/reminder/HelpPanel'
+import { LibraryPanel } from '@/components/reminder/LibraryPanel'
 import { MessagesPanel } from '@/components/reminder/MessagesPanel'
 import { RotationPanel } from '@/components/reminder/RotationPanel'
 import { ScreensPanel } from '@/components/reminder/ScreensPanel'
@@ -13,7 +14,7 @@ import { useReminderText } from '@/hooks/use-reminder-text'
 import { isNativeApp, loadReminderMonitors, type ReminderMonitor } from '@/services/native'
 import type { TaskbarReminderSettings } from '@/types/settings'
 
-const tabOrder: ReminderTab[] = ['status', 'messages', 'rotation', 'screens', 'help']
+const tabOrder: ReminderTab[] = ['status', 'messages', 'library', 'rotation', 'screens', 'help']
 
 export function ReminderPage() {
   const { settings, updateSettings } = useSettings()
@@ -36,7 +37,7 @@ export function ReminderPage() {
     return () => { active = false; window.clearInterval(timer) }
   }, [])
 
-  const labels: Record<ReminderTab, string> = { status: t.tabStatus, messages: t.tabMessages, rotation: t.tabRotation, screens: t.tabScreens, help: t.tabHelp }
+  const labels: Record<ReminderTab, string> = { status: t.tabStatus, messages: t.tabMessages, library: t.tabLibrary, rotation: t.tabRotation, screens: t.tabScreens, help: t.tabHelp }
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
     if (!step && event.key !== 'Home' && event.key !== 'End') return
@@ -71,6 +72,7 @@ export function ReminderPage() {
       <div id={`reminder-panel-${tab}`} role="tabpanel" aria-labelledby={`reminder-tab-${tab}`} tabIndex={0}>
         {tab === 'status' && <StatusPanel reminder={reminder} status={status} monitors={monitors} onNavigate={setTab} />}
         {tab === 'messages' && <MessagesPanel reminder={reminder} monitors={monitors} patch={patch} />}
+        {tab === 'library' && <LibraryPanel reminder={reminder} catalog={catalog} patch={patch} />}
         {tab === 'rotation' && <RotationPanel reminder={reminder} patch={patch} />}
         {tab === 'screens' && <ScreensPanel reminder={reminder} monitors={monitors} status={status} catalog={catalog} patch={patch} />}
         {tab === 'help' && <HelpPanel status={status} />}

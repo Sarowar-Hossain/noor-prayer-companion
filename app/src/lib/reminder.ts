@@ -43,7 +43,8 @@ export function newCustomItem(text: string, label: string, existing: readonly Re
   if (!cleanText || [...cleanText].length > reminderItemLimits.text || existing.length >= reminderItemLimits.items) return null
   const taken = new Set(existing.map(item => item.id))
   let id = ''
-  do { id = `c-${Math.random().toString(36).slice(2, 10)}` } while (taken.has(id))
+  // A UUID, so the message can be stored on the Noor server under the same id.
+  do { id = crypto.randomUUID() } while (taken.has(id))
   return { id, kind: 'custom', text: cleanText, label: [...cleanLine(label)].slice(0, reminderItemLimits.label).join(''), enabled: true, favorite: false, screen: '' }
 }
 

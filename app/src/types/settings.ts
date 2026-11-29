@@ -86,19 +86,27 @@ export const taskbarReminderLanguages = ['bn', 'ar'] as const
 export const taskbarReminderIntervals = [0, 15, 30, 60, 120, 240, 1440] as const
 export const reminderUiLanguages = ['en', 'bn'] as const
 
-export const reminderItemLimits = { items: 100, text: 200, label: 60 } as const
+export const reminderItemLimits = { items: 100, text: 200, label: 60, libraryText: 1000, libraryLabel: 120, id: 40 } as const
 export const prayerItemId = 'prayer-next'
 
-/** A bundled verse (by catalog id), the live prayer countdown, or the user's own message, shown exactly as typed. */
+/**
+ * A bundled verse (by catalog id), the live prayer countdown, the user's own message
+ * (shown exactly as typed), or an item copied from the Noor server library (its id is
+ * the server id; text and reference are kept so it works offline).
+ */
 export const reminderItemSchema = z.object({
-  id: z.string().min(1).max(32),
-  kind: z.enum(['verse', 'custom', 'prayer']),
-  text: z.string().max(reminderItemLimits.text),
-  label: z.string().max(reminderItemLimits.label),
+  id: z.string().min(1).max(reminderItemLimits.id),
+  kind: z.enum(['verse', 'custom', 'prayer', 'library']),
+  text: z.string().max(reminderItemLimits.libraryText),
+  label: z.string().max(reminderItemLimits.libraryLabel),
   enabled: z.boolean(),
   favorite: z.boolean().default(false),
   // Monitor id this message is limited to; empty = every screen.
   screen: z.string().max(200).default(''),
+}).superRefine((item, context) => {
+  if (item.kind === 'library') return
+  if ([...item.text].length > reminderItemLimits.text) context.addIssue({ code: 'custom', path: ['text'], message: 'Too long' })
+  if ([...item.label].length > reminderItemLimits.label) context.addIssue({ code: 'custom', path: ['label'], message: 'Too long' })
 })
 
 export type ReminderItem = z.infer<typeof reminderItemSchema>
@@ -125,7 +133,7 @@ export const taskbarReminderSchema = z.object({
   language: z.enum(taskbarReminderLanguages),
   intervalMinutes: z.union([z.literal(0), z.literal(15), z.literal(30), z.literal(60), z.literal(120), z.literal(240), z.literal(1440)]),
   paused: z.boolean(),
-  currentItemId: z.string().max(32),
+  currentItemId: z.string().max(reminderItemLimits.id),
   lastChangedAt: z.number().int().nonnegative(),
   // "all" taskbars, the "primary" one, or one monitor's stable id.
   monitor: z.string().min(1).max(200).default('all'),

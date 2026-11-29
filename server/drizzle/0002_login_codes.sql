@@ -1,0 +1,1 @@
+ALTER TABLE "auth_tokens" ADD COLUMN "data" jsonb DEFAULT '{}'::jsonb NOT NULL;

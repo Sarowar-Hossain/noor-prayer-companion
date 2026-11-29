@@ -30,6 +30,7 @@ app/                 Application source, tests, and Tauri configuration
   src/               React frontend
   src-tauri/         Rust backend, icons, audio, and Windows packaging
   tests/             Browser and release-configuration tests
+server/              API, PostgreSQL schema and admin panel (see server/README.md)
 docs/                Phase documentation, decisions, and release guide
 NOOR_PRD.md          Product requirements and acceptance criteria
 ```
@@ -88,7 +89,7 @@ The NSIS installer targets the current Windows user. Build artifacts are generat
 
 ## Privacy and data
 
-Noor does not require an account or upload precise coordinates. Native preferences, scheduling history, and window geometry are stored locally under `%APPDATA%/com.noor.prayercompanion/`.
+Since phase 8 the dashboard requires a Noor account (email + password or Google). The account stores your email, name, your own taskbar messages, your list and rotation settings; interaction events only if you opt in. Location, prayer times, adhan history and window geometry stay on this PC under `%APPDATA%/com.noor.prayercompanion/`; the saved sign-in is encrypted with Windows DPAPI. Prayer times and the adhan work without the account and offline.
 
 Automatic adhan works only while Noor is running and Windows is awake. Calculated times are offline astronomical results, not mosque-authoritative timetables; an accurate system clock and correct calculation settings are required.
 

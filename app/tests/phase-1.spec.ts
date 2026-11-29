@@ -1,4 +1,5 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { expect, test, type Page, type TestInfo } from './fixtures/test'
+import { routeQuietApi } from './fixtures/test'
 import { defaultSettings } from '../src/types/settings'
 
 function watchRuntime(page: Page) {
@@ -127,6 +128,9 @@ test('desktop Tab order reaches every route and preference without a mouse', asy
     await page.keyboard.press('Enter')
     await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible()
   }
+  // Account is the last link; the page content follows it.
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: 'Account', exact: true })).toBeFocused()
 
   await page.keyboard.press('Tab')
   await expect(page.getByRole('switch', { name: 'Launch Noor at Windows sign-in' })).toBeFocused()
@@ -174,7 +178,7 @@ test('mobile menu skips hidden links, traps focus, and restores focus on Escape'
   await expect(menu).toBeVisible()
   await expect(closeButton).toBeFocused()
   await page.keyboard.press('Shift+Tab')
-  await expect(menu.getByRole('link', { name: 'General Settings' })).toBeFocused()
+  await expect(menu.getByRole('link', { name: 'Account' })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(closeButton).toBeFocused()
   await page.keyboard.press('Tab')
@@ -204,6 +208,7 @@ test('125%, 150%, and 200% emulated DPI keep every route usable', async ({ brows
       viewport: { width: 1180, height: 760 },
       deviceScaleFactor: scale,
     })
+    await routeQuietApi(context)
     const page = await context.newPage()
     const failures = watchRuntime(page)
     await page.addInitScript(settings => {

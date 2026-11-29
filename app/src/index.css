@@ -588,3 +588,38 @@ html.reminder-route-root, body.reminder-route-body { background: #fbfdfd; min-wi
 .reminder-menu button:hover, .reminder-menu button:focus-visible { background: #eff7f3; outline: none; }
 .reminder-explain { margin-top: 6px; padding: 8px 2px 8px; }
 .reminder-arabic { font-size: 28px; line-height: 1.7; margin: 6px 0; }
+
+/* Sign-in (phase 8) */
+.sign-in-screen { min-height: 100dvh; display: grid; place-items: center; padding: 32px 16px; background: var(--base); }
+.sign-in-card { width: min(440px, 100%); display: grid; gap: 14px; padding: 32px; }
+.sign-in-card h1 { margin: 8px 0 0; font-size: 24px; color: var(--primary-text); }
+.sign-in-lead, .sign-in-privacy, .sign-in-hint { margin: 0; color: var(--secondary-text); font-size: 13px; line-height: 1.5; }
+.sign-in-privacy { font-size: 12px; }
+.sign-in-notice { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--raised); color: var(--primary-text); font-size: 13px; }
+.sign-in-google { min-height: 44px; gap: 10px; }
+.sign-in-divider { display: flex; align-items: center; gap: 10px; color: var(--secondary-text); font-size: 12px; }
+.sign-in-divider::before, .sign-in-divider::after { content: ''; flex: 1; border-top: 1px solid var(--subtle-border); }
+.sign-in-form { display: grid; gap: 12px; }
+.sign-in-form label { display: grid; gap: 6px; color: var(--secondary-text); font-size: 13px; }
+.sign-in-form small { font-size: 12px; }
+.sign-in-form button[type="submit"] { min-height: 44px; }
+.sign-in-error { margin: 0; color: hsl(var(--destructive)); font-size: 13px; }
+.sign-in-switch { margin: 0; color: var(--secondary-text); font-size: 13px; }
+.sign-in-switch button { padding: 0; border: 0; background: none; color: var(--gold); text-decoration: underline; }
+.spin { animation: noor-spin 1s linear infinite; }
+@keyframes noor-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+.account-inline { display: flex; gap: 8px; align-items: center; }
+.account-inline input { width: 220px; }
+.reminder-library { display: grid; gap: 14px; }
+.reminder-library-search { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.reminder-library-search input[type="search"] { flex: 1 1 220px; min-height: 36px; padding: 6px 10px; border: 1px solid var(--subtle-border); border-radius: 9px; color: var(--primary-text); background: var(--deep); }
+.reminder-library-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.reminder-library-item { display: flex; gap: 14px; justify-content: space-between; align-items: flex-start; padding: 14px; border: 1px solid var(--subtle-border); border-radius: 12px; background: var(--raised); }
+.reminder-library-item > div { display: grid; gap: 6px; min-width: 0; }
+.reminder-library-item small { color: var(--secondary-text); font-size: 12px; }
+.reminder-library-original { margin: 0; color: var(--primary-text); font-size: 15px; line-height: 1.6; }
+.reminder-library-original:lang(ar) { font-size: 20px; }
+.reminder-library-translation { margin: 0; color: var(--primary-text); opacity: 0.85; font-size: 14px; }
+.reminder-library-shows { font-style: italic; }
+.reminder-library-item button { flex-shrink: 0; }

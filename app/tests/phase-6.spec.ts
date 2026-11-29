@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './fixtures/test'
 import { idleAudioStatus } from '../src/types/audio'
 import { defaultSettings } from '../src/types/settings'
 
@@ -22,11 +22,11 @@ async function openReminder(page: Page, patch: Record<string, unknown> = {}) {
   await expect(page.getByRole('heading', { name: 'Taskbar Reminder', exact: true })).toBeVisible()
 }
 
-test('reminder page has five keyboard-reachable tabs and the language is switchable', async ({ page }) => {
+test('reminder page has six keyboard-reachable tabs and the language is switchable', async ({ page }) => {
   const failures = watchRuntime(page)
   await openReminder(page)
   const tabs = page.getByRole('tab')
-  await expect(tabs).toHaveCount(5)
+  await expect(tabs).toHaveCount(6)
   await tabs.first().focus()
   await page.keyboard.press('ArrowRight')
   await expect(page.getByRole('tab', { selected: true })).toHaveText(/Messages/i)

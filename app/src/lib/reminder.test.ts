@@ -19,7 +19,7 @@ describe('taskbar reminder helpers', () => {
   it('keeps custom text as typed, only collapsing line breaks and spaces', () => {
     const created = newCustomItem('  ধৈর্য\n  ধরো   ', ' — আমি ', [])
     expect(created).toMatchObject({ kind: 'custom', text: 'ধৈর্য ধরো', label: '— আমি', enabled: true, favorite: false, screen: '' })
-    expect(created?.id).toMatch(/^c-/)
+    expect(created?.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     expect(cleanLine('a\tb')).toBe('a b')
   })
 

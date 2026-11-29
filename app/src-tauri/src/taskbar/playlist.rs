@@ -5,7 +5,7 @@
 
 use super::catalog::{Catalog, Shown, Verse};
 use super::i18n;
-use crate::settings::{ReminderItem, TaskbarReminderSettings, ITEM_CUSTOM, ITEM_PRAYER, ITEM_VERSE};
+use crate::settings::{ReminderItem, TaskbarReminderSettings, ITEM_CUSTOM, ITEM_LIBRARY, ITEM_PRAYER, ITEM_VERSE};
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -72,7 +72,7 @@ impl<'a> Resolved<'a> {
 fn resolve<'a>(item: &'a ReminderItem, catalog: &'a Catalog, live: &Live) -> Option<Resolved<'a>> {
     match item.kind.as_str() {
         ITEM_VERSE => catalog.find(&item.id).map(|verse| Resolved { item, verse: Some(verse) }),
-        ITEM_CUSTOM if !item.text.trim().is_empty() => Some(Resolved { item, verse: None }),
+        ITEM_CUSTOM | ITEM_LIBRARY if !item.text.trim().is_empty() => Some(Resolved { item, verse: None }),
         ITEM_PRAYER if live.prayer.is_some() => Some(Resolved { item, verse: None }),
         _ => None,
     }
@@ -152,7 +152,7 @@ pub fn daily_id(reminder: &TaskbarReminderSettings, catalog: &Catalog, live: &Li
 #[serde(rename_all = "camelCase")]
 pub struct ReminderView {
     pub id: String,
-    /// "verse", "custom" or "prayer".
+    /// "verse", "custom", "library" or "prayer".
     pub kind: String,
     /// What the taskbar line shows.
     pub text: String,
@@ -184,7 +184,7 @@ pub struct PrayerView {
 pub fn view(reminder: &TaskbarReminderSettings, catalog: &Catalog, live: &Live, screen_ids: Option<&[&str]>, position: &str, monitor_id: &str) -> Option<ReminderView> {
     let entry = current(reminder, catalog, live, screen_ids, position)?;
     let shown = entry.shown(&reminder.language, &reminder.ui_language, live);
-    let kind = if entry.is_prayer() { ITEM_PRAYER } else if entry.verse.is_some() { ITEM_VERSE } else { ITEM_CUSTOM };
+    let kind = if entry.is_prayer() { ITEM_PRAYER } else if entry.verse.is_some() { ITEM_VERSE } else if entry.item.kind == ITEM_LIBRARY { ITEM_LIBRARY } else { ITEM_CUSTOM };
     Some(ReminderView {
         id: entry.item.id.clone(),
         kind: kind.to_string(),
@@ -225,6 +225,21 @@ mod tests {
         assert_eq!(shown.reference, "", "no small line unless the user wrote one");
         assert!(!shown.is_excerpt && !shown.rtl);
         assert_eq!(active(&r, catalog, &live(), None)[2].shown("bn", "en", &live()).reference, "— me");
+    }
+
+    #[test]
+    fn library_items_show_their_text_and_reference_and_report_their_kind() {
+        let catalog = Catalog::bundled();
+        let id = "0198f0c2-1234-7abc-8def-0123456789ab";
+        let item = ReminderItem { id: id.into(), kind: ITEM_LIBRARY.into(), text: "ধৈর্যই সুন্দর।".into(), label: "Sahih al-Bukhari 1".into(), ..ReminderItem::default() };
+        let r = reminder(vec![item, custom("c-1", "x", "", true)]);
+        let view = view(&r, catalog, &live(), None, id, "m").unwrap();
+        assert_eq!(view.kind, "library");
+        assert_eq!(view.text, "ধৈর্যই সুন্দর।");
+        assert_eq!(view.reference, "Sahih al-Bukhari 1");
+        assert!(view.verse.is_none());
+        let empty = ReminderItem { id: "e".into(), kind: ITEM_LIBRARY.into(), ..ReminderItem::default() };
+        assert!(active(&reminder(vec![empty]), catalog, &live(), None).is_empty(), "an empty library item is skipped");
     }
 
     #[test]

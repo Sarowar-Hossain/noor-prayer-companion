@@ -76,6 +76,12 @@ function ItemBody({ item, verse, current, screenLabel, onSave, language }: {
       <small>{verse ? referenceFor(verse, language) : t.notInThisVersion} · {t.bundledVerse}{where}</small>
     </span>
   }
+  if (item.kind === 'library') {
+    return <span className="reminder-item-body">
+      <span className="reminder-item-title" dir="auto">{item.text}{tag}</span>
+      <small>{item.label ? `${item.label} · ` : ''}{t.libraryItem}{where}</small>
+    </span>
+  }
   if (editing) {
     return <form className="reminder-edit" onSubmit={event => { event.preventDefault(); if (onSave(text, label)) { setEditing(false); setError(null) } else setError(fill(t.editError, { max: reminderItemLimits.text })) }}>
       <input aria-label={t.editTextAria} type="text" value={text} maxLength={reminderItemLimits.text} onChange={event => setText(event.target.value)} autoFocus />

@@ -20,6 +20,7 @@ use noor::{
     widget_window::{self, WindowBounds, WorkArea},
 };
 use noor::applog;
+use noor::account::{self, LoopbackResult, Loopbacks, StoredAccount};
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -513,6 +514,70 @@ fn open_with_shell(url: &str) -> Result<(), String> {
 #[cfg(not(windows))]
 fn open_with_shell(_url: &str) -> Result<(), String> { Err("Opening links is only supported on Windows".into()) }
 
+// ---------------------------------------------------------------- account
+
+fn account_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn account_get(app: tauri::AppHandle) -> Result<Option<StoredAccount>, String> {
+    match account::load(&account_dir(&app)?) {
+        Ok(found) => Ok(found),
+        // Unreadable (e.g. copied from another Windows user): start signed out.
+        Err(error) => { applog!("account record unreadable: {error}"); Ok(None) }
+    }
+}
+
+#[tauri::command]
+fn account_set(app: tauri::AppHandle, account: StoredAccount) -> Result<(), String> {
+    account::save(&account_dir(&app)?, &account)
+}
+
+#[tauri::command]
+fn account_clear(app: tauri::AppHandle) -> Result<(), String> {
+    account::clear(&account_dir(&app)?)
+}
+
+#[tauri::command]
+fn sign_in_loopback_start(loopbacks: tauri::State<'_, Arc<Loopbacks>>) -> Result<u16, String> {
+    account::loopback_start(&loopbacks)
+}
+
+const SIGN_IN_DONE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Noor</title><body style=\"font:16px Segoe UI,sans-serif;background:#0f1715;color:#e6efe9;display:grid;place-items:center;height:90vh\"><div><h2>Noor</h2><p>You can close this tab and go back to Noor.</p><p>এই ট্যাবটি বন্ধ করে Noor-এ ফিরে যান।</p></div>";
+
+#[tauri::command]
+async fn sign_in_loopback_wait(loopbacks: tauri::State<'_, Arc<Loopbacks>>, port: u16) -> Result<LoopbackResult, String> {
+    let loopbacks = Arc::clone(&loopbacks);
+    tauri::async_runtime::spawn_blocking(move || account::loopback_wait(&loopbacks, port, std::time::Duration::from_secs(300), SIGN_IN_DONE_PAGE))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn sign_in_loopback_cancel(loopbacks: tauri::State<'_, Arc<Loopbacks>>, port: u16) {
+    account::loopback_cancel(&loopbacks, port);
+}
+
+#[tauri::command]
+fn open_sign_in_url(url: String) -> Result<(), String> {
+    if !account::allowed_sign_in_url(&url) { return Err("Only the Noor server's sign-in page can be opened".into()) }
+    shell_open(&url)
+}
+
+#[cfg(windows)]
+fn shell_open(url: &str) -> Result<(), String> {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide: Vec<u16> = url.encode_utf16().chain([0]).collect();
+    let result = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), None, None, SW_SHOWNORMAL) };
+    if result.0 as isize > 32 { Ok(()) } else { Err("The browser could not be opened".into()) }
+}
+
+#[cfg(not(windows))]
+fn shell_open(_url: &str) -> Result<(), String> { Err("Opening links is only supported on Windows".into()) }
+
 fn reminder_suppressed_for_diagnostics() -> bool {
     std::env::var("NOOR_DISABLE_REMINDER").is_ok_and(|value| value == "1")
 }
@@ -528,7 +593,7 @@ fn show_dashboard(app: &tauri::AppHandle) {
 #[tauri::command]
 fn open_dashboard(app: tauri::AppHandle, route: Option<String>) -> Result<(), String> {
     let route = route.unwrap_or_else(|| "/".into());
-    if !["/", "/location", "/appearance", "/reminder", "/audio", "/settings"].contains(&route.as_str()) {
+    if !["/", "/location", "/appearance", "/reminder", "/audio", "/settings", "/account"].contains(&route.as_str()) {
         return Err("Unsupported dashboard destination".into());
     }
     let window = app.get_webview_window("main").ok_or("Dashboard window is unavailable")?;
@@ -553,11 +618,13 @@ fn main() {
             Some(vec!["--noor-autostart"]),
         ))
         .manage(Mutex::new(()))
+        .manage(Arc::new(Loopbacks::default()))
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings, open_dashboard, reset_widget_position,
             get_audio_status, replace_prayer_schedule, preview_audio, stop_audio, clear_diagnostic_history,
             get_taskbar_catalog, get_reminder_view, get_detail_view, reminder_show, get_reminder_monitors, get_reminder_status, get_reminder_diagnostics,
             reminder_action, open_verse_source, open_arabic_source, open_taskbar_settings, open_reminder_log,
+            account_get, account_set, account_clear, sign_in_loopback_start, sign_in_loopback_wait, sign_in_loopback_cancel, open_sign_in_url,
         ])
         .setup(|app| {
             let settings = settings::load_from(&settings_path(&app.handle())?)?.settings;

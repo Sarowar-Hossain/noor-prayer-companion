@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AudioLines, Bell, LayoutDashboard, MapPinned, Menu, Monitor, Settings2, WifiOff, X } from 'lucide-react'
+import { AudioLines, Bell, CircleUserRound, LayoutDashboard, MapPinned, Menu, Monitor, Settings2, WifiOff, X } from 'lucide-react'
 import { NavLink } from 'react-router'
 import { Brand } from '@/components/Brand'
 import { ReminderBanners } from '@/components/reminder/ReminderBanners'
@@ -13,6 +13,7 @@ const navigation = [
   { to: '/appearance', label: 'Appearance & Widget', icon: Monitor },
   { to: '/reminder', label: 'Taskbar Reminder', icon: Bell },
   { to: '/settings', label: 'General Settings', icon: Settings2 },
+  { to: '/account', label: 'Account', icon: CircleUserRound },
 ]
 
 export function AppShell({ children }: { children: ReactNode }) {

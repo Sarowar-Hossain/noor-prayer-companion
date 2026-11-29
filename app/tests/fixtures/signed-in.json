@@ -1,0 +1,14 @@
+{
+  "cookies": [],
+  "origins": [
+    {
+      "origin": "http://127.0.0.1:4173",
+      "localStorage": [
+        {
+          "name": "noor.account.preview",
+          "value": "{\"serverUrl\":\"http://127.0.0.1:4999\",\"refreshToken\":\"test-refresh-token-not-real\",\"deviceId\":null,\"user\":{\"id\":\"0198f0c2-0000-7000-8000-00000000test\",\"email\":\"tester@example.com\",\"emailVerified\":true,\"displayName\":\"Tester\",\"avatarUrl\":null,\"locale\":\"en\",\"role\":\"user\",\"personalization\":false,\"createdAt\":\"2026-11-29T00:00:00.000Z\"}}"
+        }
+      ]
+    }
+  ]
+}

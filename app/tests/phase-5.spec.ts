@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './fixtures/test'
 import { idleAudioStatus, type AudioStatus } from '../src/types/audio'
 import { defaultSettings, type AppSettings, type LocationProfile } from '../src/types/settings'
 

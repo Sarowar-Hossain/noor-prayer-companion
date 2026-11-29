@@ -9,8 +9,20 @@ import { LocationPage } from '@/pages/LocationPage'
 import { AppearancePage } from '@/pages/AppearancePage'
 import { ReminderPage } from '@/pages/ReminderPage'
 import { GeneralPage } from '@/pages/GeneralPage'
+import { AccountPage } from '@/pages/AccountPage'
+import { SignInPage } from '@/pages/SignInPage'
+import { useAccount } from '@/hooks/use-account'
+import { useReminderSync } from '@/hooks/use-reminder-sync'
 
 export default function App() {
+  const account = useAccount()
+  if (account.status === 'loading') return <div className="app-loading" role="status">Loading your account…</div>
+  if (account.status === 'signed-out') return <SignInPage notice={account.reason} />
+  return <Dashboard />
+}
+
+function Dashboard() {
+  useReminderSync()
   const { settings, recoveredFromCorruption, persistenceError } = useSettings()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -52,6 +64,7 @@ export default function App() {
         <Route path="/appearance" element={<AppearancePage />} />
         <Route path="/reminder" element={<ReminderPage />} />
         <Route path="/settings" element={<GeneralPage onSetup={openSetup} />} />
+        <Route path="/account" element={<AccountPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AppShell>

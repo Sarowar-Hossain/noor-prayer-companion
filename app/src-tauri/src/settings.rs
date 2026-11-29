@@ -67,6 +67,10 @@ pub const REMINDER_INTERVALS: [u32; 7] = [0, 15, 30, 60, 120, 240, 1440];
 
 pub const ITEM_VERSE: &str = "verse";
 pub const ITEM_CUSTOM: &str = "custom";
+/// An item from the Noor server library (text and reference copied when added, so it works offline).
+pub const ITEM_LIBRARY: &str = "library";
+pub const MAX_LIBRARY_CHARS: usize = 1000;
+pub const MAX_LIBRARY_LABEL_CHARS: usize = 120;
 /// Live "next prayer in …" countdown, computed from the prayer schedule.
 pub const ITEM_PRAYER: &str = "prayer";
 pub const PRAYER_ITEM_ID: &str = "prayer-next";
@@ -285,7 +289,7 @@ impl TaskbarReminderSettings {
         if self.items.len() > MAX_ITEMS { return Err("Too many reminder items".into()) }
         let mut seen = std::collections::HashSet::new();
         for item in &self.items {
-            if item.id.is_empty() || item.id.len() > 32 || !seen.insert(item.id.as_str()) { return Err("Invalid or duplicate reminder item id".into()) }
+            if item.id.is_empty() || item.id.len() > 40 || !seen.insert(item.id.as_str()) { return Err("Invalid or duplicate reminder item id".into()) }
             if item.screen.chars().count() > 200 || item.screen.chars().any(char::is_control) { return Err("Invalid reminder screen".into()) }
             match item.kind.as_str() {
                 ITEM_VERSE => {}
@@ -295,6 +299,12 @@ impl TaskbarReminderSettings {
                     if item.text.trim().is_empty() || length > MAX_CUSTOM_CHARS { return Err("Custom messages need 1 to 200 characters".into()) }
                     if item.text.chars().any(char::is_control) || item.label.chars().any(char::is_control) { return Err("Custom messages must be a single line".into()) }
                     if item.label.chars().count() > MAX_LABEL_CHARS { return Err("Custom message labels are limited to 60 characters".into()) }
+                }
+                ITEM_LIBRARY => {
+                    let length = item.text.chars().count();
+                    if item.text.trim().is_empty() || length > MAX_LIBRARY_CHARS { return Err("Library messages need 1 to 1000 characters".into()) }
+                    if item.text.chars().any(char::is_control) || item.label.chars().any(char::is_control) { return Err("Library messages must be a single line".into()) }
+                    if item.label.chars().count() > MAX_LIBRARY_LABEL_CHARS { return Err("Library references are limited to 120 characters".into()) }
                 }
                 _ => return Err("Unknown reminder item kind".into()),
             }
@@ -466,6 +476,16 @@ mod tests {
         settings.taskbar_reminder.items = vec![custom("two\nlines", "")];
         assert!(settings.validate().is_err());
         settings.taskbar_reminder.items = vec![custom("ok", ""), custom("dup id", "")];
+        assert!(settings.validate().is_err());
+        let library = |text: &str, label: &str| ReminderItem { id: "0198f0c2-1234-7abc-8def-0123456789ab".into(), kind: ITEM_LIBRARY.into(), text: text.into(), label: label.into(), ..ReminderItem::default() };
+        settings.taskbar_reminder.items = vec![library(&"অ".repeat(1000), "Sahih Muslim 1")];
+        assert!(settings.validate().is_ok(), "a 1000-character library item with a uuid id is fine");
+        settings.taskbar_reminder.items = vec![library(&"অ".repeat(1001), "")];
+        assert!(settings.validate().is_err());
+        settings.taskbar_reminder.items = vec![library("two
+lines", "")];
+        assert!(settings.validate().is_err());
+        settings.taskbar_reminder.items = vec![library("ok", &"r".repeat(121))];
         assert!(settings.validate().is_err());
         settings.taskbar_reminder.items = vec![ReminderItem { kind: "other".into(), ..custom("x", "") }];
         assert!(settings.validate().is_err());

@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/.dev
+**/.env
+app/src-tauri/target*
+app/test-results
+tools
+.xwin-cache
+proofs
