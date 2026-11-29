@@ -22,7 +22,7 @@ The server applies migrations and the idempotent seed (bundled verified verses +
 | Script | What it does |
 |---|---|
 | `npm run dev` | API with reload |
-| `npm test` | 29 API/admin/Google-flow tests against `noor_test` (dev database must be running) |
+| `npm test` | 35 API/admin/Google-flow tests against `noor_test` (dev database must be running) |
 | `npm run typecheck` / `npm run build` | `tsc` check / build to `dist/` |
 | `npm run db:generate` | new migration from `src/db/schema.ts` (review the SQL before committing) |
 | `npm run db:migrate` / `npm run db:seed` | apply migrations / seed by hand |
@@ -46,7 +46,7 @@ All `/v1` routes except auth need `Authorization: Bearer <accessToken>`. Errors 
 
 ## Admin panel
 
-`/admin`: overview, content (add/edit/archive/delete, Bengali and English translations, tags, source), sources, tags, users (admins only: role, disable). An ayah or hadith can only be published when verified, sourced and referenced. Plain HTML forms, CSRF-protected, cookie session (12 h).
+`/admin` (sign in with Google or the admin password; with `ADMIN_EMAILS` set only those addresses may use it): overview, content (add/edit/archive/delete, Bengali and English translations, tags, source), sources, tags, users (admins only: role, disable). An ayah or hadith can only be published when verified, sourced and referenced. Plain HTML forms, CSRF-protected, cookie session (12 h).
 
 ## Deploy (VPS)
 

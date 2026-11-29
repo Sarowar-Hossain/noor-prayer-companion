@@ -68,6 +68,8 @@ Two real bugs were found by the tests and fixed: the refresh-token theft respons
 - Admin account created in the Coolify terminal for the owner's Google address; the generated password is in `server/.dev/prod-admin.txt` (gitignored) until the owner moves it to a password manager.
 - Phase-8 desktop app installed on the owner's PC (silent install exit 0, settings, prayer history and autostart kept, backup in the session scratchpad); it opens on the sign-in screen until the owner signs in.
 
+- Admin panel restricted to the owner: `ADMIN_EMAILS=sarowar.csc@gmail.com` in Coolify. Only listed addresses with the admin role may use `/admin`; any other account is refused whatever its role (roles can no longer be handed out in the panel). The owner signs in with **Google** (`/admin/google` → Google → shared callback; a short-lived cookie ties the round trip to the browser that started it) or, as a fallback where Google is blocked, with the admin password. Google sign-in keeps the password. Server tests: 35.
+
 Remaining optional: Coolify database backups, automatic deploy on push (today: Coolify → Redeploy).
 
 ## Not done yet
